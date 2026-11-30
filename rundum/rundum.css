@@ -38,10 +38,38 @@
 .rd-merke { display: flex; gap: 14px; padding: 16px 18px; border-radius: 16px; background: var(--tint); color: var(--ink); font-size: 1.05rem; }
 .rd-merke .icon { color: var(--ct); margin-top: 3px; }
 .rd-merke strong { display: block; color: var(--ct); font-size: 0.85rem; }
-.rd-sprung { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 0; }
-.rd-sprung .chip { min-height: 40px; padding: 6px 14px; font-size: 0.9rem; cursor: pointer; background: var(--surface); }
-.rd-sprung .chip:hover { border-color: var(--line-strong); }
-.rd-sec { margin-top: 36px; scroll-margin-top: calc(74px + env(safe-area-inset-top)); }
+.rd-status { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 0; }
+.rd-status .btn { flex: none; min-height: 44px; }
+.rd-reiter-start { scroll-margin-top: calc(58px + env(safe-area-inset-top)); }
+.rd .rd-reiter { position: sticky; top: calc(59px + env(safe-area-inset-top)); z-index: 5; margin-bottom: 14px; background: color-mix(in srgb, var(--ink) 7%, var(--surface)); }
+.rd .rd-reiter .tab.is-active { color: var(--ct); filter: none; }
+.rd-merke + .rd-reiter-start { height: 14px; }
+.rd-panel:focus { outline: none; }
+.rd-panel:focus-visible { outline: 2px solid var(--ct); outline-offset: 6px; border-radius: 12px; }
+.rd-panel > .rd-sec:first-child { margin-top: 0; }
+.rd-weiter { margin-top: 18px; }
+.rd-nur-vorlesen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.rd-fuss { margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--line); }
+
+/* Inhaltsliste und aufklappbare Grafiken */
+.rd-inhalt-kopf { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.rd-alle { min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--ct); font: inherit; font-weight: 600; cursor: pointer; }
+.rd-inhalt { margin-bottom: 16px; }
+.rd .rd-inhalt ol { counter-reset: i; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); column-gap: 24px; }
+.rd-inhalt li { counter-increment: i; }
+.rd-inhalt a { display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: center; min-height: 44px; padding: 4px 0; border-bottom: 1px solid var(--line); color: var(--ink); text-decoration: none; line-height: 1.3; }
+.rd-inhalt a::before { content: counter(i); color: var(--ct); font-weight: 750; }
+.rd-inhalt a:hover { color: var(--ct); }
+.rd .rd-klapp { padding-block: 0; scroll-margin-top: calc(130px + env(safe-area-inset-top)); }
+.rd .rd-klapp[open] { padding-bottom: 20px; }
+.rd-klapp > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; padding: 10px 0; cursor: pointer; list-style: none; }
+.rd-klapp > summary::-webkit-details-marker { display: none; }
+.rd-klapp > summary h3 { margin: 0; font-size: 1.12rem; }
+.rd-klapp > summary .icon { flex: none; width: 20px; height: 20px; color: var(--muted); transform: rotate(90deg); }
+.rd-klapp[open] > summary .icon { transform: rotate(-90deg); }
+.rd-klapp.is-neu { animation: rd-neu 2.2s ease-out; }
+@keyframes rd-neu { 0%, 55% { box-shadow: 0 0 0 3px var(--ct); } 100% { box-shadow: 0 0 0 3px transparent; } }
+.rd-sec { margin-top: 36px; scroll-margin-top: calc(130px + env(safe-area-inset-top)); }
 .rd-sec > h2 { font-size: 1.4rem; margin-bottom: 14px; }
 .rd-blocks { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
 .rd-block > h3 { font-size: 1.12rem; margin-bottom: 6px; }
@@ -246,6 +274,14 @@
   .rd-zeit > li:not(:last-child)::after { left: 72px; }
   .rd-legend li { grid-template-columns: minmax(80px, auto) minmax(0, 1fr); }
   .rd-actions .btn { flex: 1 1 100%; }
+  .rd-weiter .btn { width: 100%; }
+  .rd-fuss { gap: 8px; margin-top: 16px; padding-top: 16px; }
+  .rd .pager { grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 20px; }
+  .rd .pager-link { padding: 12px 14px; overflow-wrap: anywhere; hyphens: auto; }
+  .rd-fuss .btn:not(:first-child) { flex: 1 1 auto; padding-inline: 10px; font-size: 0.92rem; }
+  .rd-fuss .btn:not(:first-child) .icon { width: 17px; height: 17px; }
+  .rd .rd-reiter { gap: 0; padding: 4px; }
+  .rd .rd-reiter .tab { flex: 1 0 auto; min-width: min-content; width: min-content; padding: 4px 3px; font-size: 0.82rem; line-height: 1.2; white-space: normal; text-align: center; }
 }
 @media (max-width: 600px) {
   .rd-kurve .rd-dot { r: 25px; }

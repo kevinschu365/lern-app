@@ -4,6 +4,27 @@
 
 window.LERN_CHANGELOG = [
   {
+    version: "3.0",
+    datum: "30.11.2026",
+    titel: "Vom Wissen zum Können",
+    neu: [
+      "Ehrliche Quizze: Antworten werden gemischt und sind neu formuliert. Die richtige ist nicht mehr an Länge oder Position zu erkennen.",
+      "Importfehler behoben: Fragen mit fehlenden oder falsch markierten Antworten in Modul 1, 5, 9, 10 und 15.",
+      "Meine Fehler: Eine Frage ist erst nach richtigen Antworten an drei verschiedenen Tagen erledigt.",
+      "Neue Startseite mit fester Leiste: Start, Lernen, Anwenden, Nachschlagen und Fortschritt.",
+      "Schwerpunkt wählen, Menge pro Tag einstellen, Aufhol-Modus nach Pausen, Karten aussetzen.",
+      "Praxis-Werkstatt: 16 Aufgaben vom Muster über Lücken bis zum eigenen Ergebnis.",
+      "Arbeitshelfer: Rechner, UTM-Baukasten, Zeichenzähler, Kontrast-Prüfer und Checklisten.",
+      "Fallstudien: 13 Fälle mit Entscheidungen und Folgen.",
+      "Wissensnetz: Nach einem Fehler erscheint die passende Grafik, jeder Begriff hat eine eigene Seite.",
+      "KI fragen: fertige Prompts zum Kopieren für Claude oder ChatGPT.",
+      "Rundum mit Reitern statt langer Seiten.",
+      "Lernstand besser geschützt: Erinnerung ans Sichern und geprüftes Wiederherstellen.",
+      "Offline repariert und Updates schneller da: Alte und neue Dateien mischen sich nicht mehr.",
+      "Wiederholungen jetzt mit Abständen bis 140 Tagen."
+    ]
+  },
+  {
     version: "2.9",
     datum: "30.11.2026",
     titel: "Master-Bereich & Erklärungen",

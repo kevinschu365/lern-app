@@ -1,0 +1,84 @@
+/* Verknüpftes Wissen: Grafik zur Frage, Begriffsseite, Wissenskarte */
+
+.vk-feedback, .vk-netz, .vk-grafik, .vk-begriff, .vk-erkl, .vk-ort, .vk-zeile, .vk-knoten { --vk-ct: var(--c, var(--accent)); }
+@media (prefers-color-scheme: dark) {
+  .vk-feedback, .vk-netz, .vk-grafik, .vk-begriff, .vk-erkl, .vk-ort, .vk-zeile, .vk-knoten { --vk-ct: color-mix(in srgb, var(--c, var(--accent)) 45%, #fff); }
+}
+
+/* ---------- Quiz ---------- */
+
+.vk-feedback { display: grid; gap: 10px; margin-top: 16px; grid-template-columns: minmax(0, 1fr); }
+.vk-label { color: var(--muted); font-weight: 700; font-size: 0.82rem; }
+.vk-label:not(:first-child) { margin-top: 6px; }
+.vk-dezent { margin-top: 12px; color: var(--muted); font-size: 0.88rem; }
+.vk-dezent a { display: inline-block; padding: 4px 0; color: var(--ink-2); }
+
+.vk-grafik { border: 1px solid var(--line); border-radius: 16px; background: var(--surface); min-width: 0; }
+.vk-grafik > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 11px 14px; cursor: pointer; list-style: none; border-radius: 16px; }
+.vk-grafik > summary::-webkit-details-marker { display: none; }
+.vk-grafik > summary:focus-visible { outline: 2px solid var(--vk-ct); outline-offset: 2px; }
+.vk-grafik > summary small { display: block; color: var(--vk-ct); font-weight: 650; font-size: 0.82rem; }
+.vk-grafik > summary strong { display: block; line-height: 1.35; }
+.vk-grafik > summary > .icon { flex: none; width: 18px; height: 18px; color: var(--muted); transition: transform 0.15s; }
+.vk-grafik[open] > summary > .icon { transform: rotate(90deg); }
+.vk-grafik > .rd-block.card { padding: 2px 14px 0; border: 0; box-shadow: none; background: none; min-width: 0; }
+.vk-grafik > .rd-block > h3 { display: none; }
+.vk-grafik > .hit-link { margin: 4px 14px 10px; min-height: 40px; color: var(--vk-ct); }
+@media (prefers-reduced-motion: reduce) { .vk-grafik > summary > .icon { transition: none; } }
+
+.vk-begriff { display: block; padding: 10px 14px; border-radius: 12px; background: var(--surface-2); text-decoration: none; color: var(--ink); }
+.vk-begriff strong { display: block; color: var(--vk-ct); }
+.vk-begriff span { color: var(--ink-2); font-size: 0.93rem; }
+
+.vk-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+.vk-chips .chip { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 6px 13px; font-size: 0.9rem; text-decoration: none; background: var(--surface); overflow-wrap: anywhere; }
+.vk-chips .chip small { color: var(--muted); }
+
+/* ---------- Begriffsseite ---------- */
+
+.vk-seite > section { min-width: 0; }
+.vk-erkl > strong { display: block; color: var(--vk-ct); }
+.vk-erkl > p { margin: 0; overflow-wrap: anywhere; font-size: 1.05rem; max-width: 68ch; }
+.vk-erkl > p.vk-extra { margin-top: 6px; color: var(--ink-2); font-size: 0.95rem; }
+.vk-erkl > a { display: inline-block; margin-top: 6px; padding: 4px 0; color: var(--vk-ct); font-size: 0.88rem; font-weight: 600; }
+.vk-mehr { margin-top: 12px; min-width: 0; }
+.stack > .vk-mehr { margin-top: 0; }
+.vk-mehr > summary { cursor: pointer; padding: 10px 0; color: var(--accent); font-weight: 600; font-size: 0.92rem; }
+.vk-mehr > .stack { margin-top: 8px; }
+
+.vk-netz { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); gap: 12px 28px; align-items: center; }
+.vk-netz > ul:only-child { grid-column: 1 / -1; }
+.vk-karte { display: block; width: 100%; max-width: 420px; margin: 0 auto; }
+.vk-karte line { stroke: var(--line-strong); stroke-width: 1.5; }
+.vk-t { fill: var(--ink); font-size: 13px; font-weight: 600; }
+.vk-t.vk-klein { font-size: 11.5px; }
+.vk-mitte ellipse { fill: var(--c); }
+.vk-mitte .vk-t { fill: #fff; font-weight: 750; }
+.vk-knoten ellipse { fill: color-mix(in srgb, var(--c) 12%, var(--surface)); stroke: var(--vk-ct); stroke-width: 1.5; }
+.vk-knoten:hover ellipse { fill: color-mix(in srgb, var(--c) 24%, var(--surface)); }
+.vk-knoten:focus-visible { outline: none; }
+.vk-knoten:focus-visible ellipse { stroke: var(--ink); stroke-width: 3; }
+.vk-netz ul { list-style: none; margin: 0; padding: 0; }
+.vk-netz li + li { border-top: 1px solid var(--line); }
+.vk-netz li a { display: block; padding: 9px 0; color: var(--ink); text-decoration: none; }
+.vk-netz li a:hover strong { text-decoration: underline; }
+.vk-netz li strong { display: block; overflow-wrap: anywhere; }
+.vk-netz li span { color: var(--muted); font-size: 0.88rem; }
+@media (max-width: 760px) { .vk-netz { grid-template-columns: minmax(0, 1fr); } }
+
+.vk-ueben { margin-bottom: 14px; }
+.vk-zeile { padding: 11px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); overflow-wrap: anywhere; }
+.vk-zeile small { display: block; color: var(--vk-ct); font-weight: 650; }
+.vk-orte { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); }
+.vk-ort { display: block; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
+.vk-ort:hover { border-color: var(--line-strong); }
+.vk-ort span { display: block; font-weight: 650; color: var(--vk-ct); }
+.vk-ort small { color: var(--muted); }
+.vk-gebiet { margin-top: 10px; }
+.vk-gebiet .vk-chips { margin-top: 12px; }
+#vkStart[hidden] { display: none; }
+
+/* ---------- Rundum-Bereich ---------- */
+
+.vk-h3 { margin: 18px 0 10px; font-size: 1.05rem; }
+.vk-haengt .vk-zeile { background: var(--surface-2); }

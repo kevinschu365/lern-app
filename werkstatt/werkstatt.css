@@ -1,0 +1,131 @@
+/* Praxis-Werkstatt */
+.ws { --ws: #d97706; --ws-ink: color-mix(in srgb, var(--ws) 78%, var(--ink)); --ws-soft: color-mix(in srgb, var(--ws) 10%, var(--surface)); }
+.ws [style*="--ws"], .ws[style*="--ws"] { --ws-ink: color-mix(in srgb, var(--ws) 78%, var(--ink)); --ws-soft: color-mix(in srgb, var(--ws) 10%, var(--surface)); }
+.ws, .ws * { min-width: 0; }
+.ws .card { overflow-wrap: anywhere; }
+.ws .hint { margin: 14px 2px; }
+
+/* Übersicht */
+.ws-stand { display: grid; gap: 8px; }
+.ws-stand strong { font-size: 1.15rem; }
+.ws-stand small, .ws-hinweis { color: var(--muted); }
+.ws-balken { height: 8px; border-radius: 99px; background: var(--track); overflow: hidden; }
+.ws-balken i { display: block; height: 100%; background: var(--ws); border-radius: 99px; }
+.ws-liste { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); }
+.ws-karte { display: flex; gap: 14px; align-items: flex-start; text-decoration: none; padding: 16px; }
+.ws-karte:hover, .ws-schritt:hover, .ws-versuch:hover { border-color: color-mix(in srgb, var(--ws) 45%, var(--line)); }
+.ws-icon { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 13px; background: var(--ws-soft); color: var(--ws-ink); }
+.ws-ktext { flex: 1; display: grid; gap: 3px; }
+.ws-ktext span { color: var(--ink-2); font-size: 0.92rem; line-height: 1.4; }
+.ws-ktext small { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; color: var(--muted); }
+.ws-ktext small .icon { width: 14px; height: 14px; }
+.ws-dran { color: var(--ws-ink); }
+.ws-punkte { display: flex; flex-direction: column; gap: 5px; padding-top: 5px; }
+.ws-punkte i { width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--line-strong); }
+.ws-punkte .is-an { border-color: var(--ws); }
+.ws-punkte .is-ok { background: var(--ws); border-color: var(--ws); }
+.ws-rundum { margin-top: 28px; }
+
+/* Aufgabe */
+.ws-schritt { display: flex; align-items: center; gap: 14px; text-decoration: none; padding: 16px; }
+.ws-schritt > b, .ws-stufen b { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--ws-soft); color: var(--ws-ink); }
+.ws-schritt > span { flex: 1; display: grid; gap: 2px; }
+.ws-schritt > span > span { color: var(--ink-2); font-size: 0.94rem; line-height: 1.4; }
+.ws-schritt small, .ws-versuch small { color: var(--muted); }
+.ws-schritt.is-naechste { border: 2px solid var(--ws); }
+.ws-schritt.is-ok > b, .ws-stufen .is-ok b { background: var(--pass-bg); color: var(--pass); }
+.ws-versuch { display: flex; align-items: center; gap: 12px; text-decoration: none; padding: 14px 16px; }
+.ws-versuch > span { flex: 1; display: grid; }
+.ws-zwei { display: grid; gap: 14px; }
+.ws-links { display: flex; flex-wrap: wrap; gap: 8px; }
+.ws-links a { display: inline-flex; align-items: center; min-height: 44px; padding: 6px 14px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface); text-decoration: none; font-weight: 600; }
+.ws-nochmal { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 16px; margin-bottom: 14px; }
+.ws-nochmal span { flex: 1 1 180px; }
+
+/* Stufenleiste */
+.ws-stufen { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0 0 16px; }
+.ws-stufen a { display: flex; align-items: center; gap: 10px; padding: 8px 10px; min-height: 52px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); text-decoration: none; font-size: 0.92rem; font-weight: 600; line-height: 1.2; color: var(--ink-2); }
+.ws-stufen b { width: 28px; height: 28px; font-size: 0.85rem; }
+.ws-stufen b .icon { width: 16px; height: 16px; }
+.ws-stufen .is-aktiv { border-color: var(--ws); box-shadow: inset 0 0 0 1px var(--ws); color: var(--ink); }
+
+/* Inhalt */
+.ws-fall { border-left: 4px solid var(--ws); }
+.ws-fall h2, .ws-pruef h2, .ws-check h2, .ws-achte h2 { font-size: 1.1rem; margin-bottom: 6px; }
+.ws-fall ul, .ws-achte ul { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 4px; }
+.ws-kicker { color: var(--ws-ink); font-size: 0.82rem; font-weight: 700; }
+.ws-teil { margin-top: 26px; display: grid; gap: 12px; }
+.ws-teilkopf { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; align-items: baseline; }
+.ws-teilkopf h2 { font-size: 1.2rem; grid-column: 2; }
+.ws-teilkopf > span { color: var(--ws-ink); font-weight: 700; font-size: 0.85rem; }
+.ws-teilkopf p { grid-column: 1 / -1; color: var(--ink-2); font-size: 0.93rem; }
+.ws-teilkopf h2:first-child { grid-column: 1 / -1; }
+.ws-zeile { display: grid; gap: 12px; padding: 16px; }
+.ws-zeile h3 { font-size: 1.02rem; }
+.ws-zeile h4 { margin: 0 0 3px; font-size: 0.86rem; color: var(--muted); letter-spacing: 0; line-height: 1.35; }
+.ws-zeile dl { margin: 0; display: grid; gap: 10px; }
+.ws-zeile dt { font-size: 0.86rem; font-weight: 700; color: var(--muted); }
+.ws-zeile dd { margin: 0; }
+.ws-zeile dd small, .ws-wert small { color: var(--muted); white-space: nowrap; }
+.ws-warum { padding: 10px 12px; border-radius: 12px; background: var(--ws-soft); font-size: 0.94rem; color: var(--ink-2); }
+.ws-warum b { color: var(--ws-ink); }
+.ws-fest p { color: var(--ink); }
+
+/* Eingaben */
+.ws-form, .ws-zellen { display: grid; gap: 16px; }
+.ws-teil > .ws-form { padding: 16px; }
+.ws-feld { display: grid; gap: 4px; align-content: start; }
+.ws-feld label { font-weight: 650; font-size: 0.95rem; line-height: 1.35; }
+.ws-feld label i { font-weight: 400; color: var(--muted); }
+.ws-feld > small { color: var(--muted); line-height: 1.35; }
+.ws-feld input, .ws-feld textarea, .ws-feld select { width: 100%; min-height: 46px; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface-2); color: var(--ink); font: inherit; font-size: 16px; line-height: 1.45; -webkit-appearance: none; appearance: none; }
+.ws-feld select { padding-right: 36px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 18px) 20px, calc(100% - 13px) 20px; background-size: 5px 5px; background-repeat: no-repeat; }
+.ws-feld select option { background: var(--surface); color: var(--ink); }
+.ws-feld textarea { resize: none; overflow: hidden; display: block; }
+.ws-feld input[type="date"] { text-align: left; }
+.ws-feld :is(input, textarea, select):focus-visible { outline: 2px solid var(--ws); outline-offset: 1px; }
+.ws .ws-zahl { justify-self: end; font-size: 0.82rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ws .ws-zahl.is-zuviel { color: var(--wrong); font-weight: 700; }
+.ws-luecke { display: grid; gap: 10px; padding: 12px; border: 2px dashed color-mix(in srgb, var(--ws) 45%, var(--line)); border-radius: 14px; }
+.ws-luecke > .btn { justify-self: start; }
+.ws-luecke.is-auf { border-style: solid; }
+.ws-luecke:focus { outline: none; }
+.ws-paar { display: grid; gap: 8px; }
+.ws-paar > div { padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); }
+.ws-paar > .is-muster { background: var(--ws-soft); border-color: color-mix(in srgb, var(--ws) 25%, var(--line)); }
+.ws-paar small { color: var(--muted); font-weight: 650; }
+.ws-paar .is-muster > small { color: var(--ws-ink); }
+.ws-vergleich + .ws-vergleich { padding-top: 12px; border-top: 1px solid var(--line); }
+.ws-urteil, .ws-pruef li { display: flex; gap: 8px; align-items: flex-start; }
+.ws .is-ok > .icon, .ws-urteil.is-ok { color: var(--pass); }
+.ws .is-nein > .icon, .ws-urteil.is-nein, .ws-mini.is-nein { color: var(--wrong); }
+.ws-selbst { display: flex; flex-wrap: wrap; gap: 8px; }
+.ws-selbst button { min-height: 44px; padding: 8px 14px; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--surface); font-weight: 600; cursor: pointer; }
+.ws-selbst [aria-pressed="true"] { border-color: var(--ws); background: var(--ws-soft); box-shadow: inset 0 0 0 1px var(--ws); }
+.ws-mini { min-height: 44px; padding: 0; border: 0; background: none; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; justify-self: start; font-size: 0.92rem; }
+
+/* Bewerten */
+.ws-phasen { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 18px 0 14px; }
+.ws-phasen span { text-align: center; padding-top: 8px; border-top: 4px solid var(--line); color: var(--muted); font-size: 0.88rem; font-weight: 600; }
+.ws-phasen .is-an { border-color: var(--ws); color: var(--ink); }
+.ws-pruef, .ws-check, .ws-achte, .ws-mein { margin-top: 14px; }
+.ws-pruef ul { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
+.ws-pruef .icon, .ws-urteil .icon { margin-top: 2px; }
+.ws-klein { color: var(--ink-2); font-size: 0.93rem; }
+.ws-check label { display: flex; gap: 12px; align-items: flex-start; padding: 11px 0; min-height: 44px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.ws-check label:last-child { border-bottom: 0; padding-bottom: 0; }
+.ws-check input { flex: none; width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--ws); }
+.ws-mein summary { cursor: pointer; font-weight: 650; min-height: 32px; }
+.ws [data-ws-ziel] > .ws-form { margin-top: 22px; }
+.ws-leiste { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+.ws-status { margin-top: 16px; min-height: 1.5em; color: var(--muted); font-size: 0.92rem; }
+.ws-mitte { margin-top: 18px; color: var(--muted); }
+
+@media (min-width: 760px) {
+  .ws-zwei, .ws-zellen, .ws-paar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ws-zeile dl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; }
+}
+@media (max-width: 520px) {
+  .ws-stufen a { flex-direction: column; justify-content: center; text-align: center; gap: 5px; font-size: 0.8rem; padding: 8px 4px; }
+  .ws-leiste .btn { width: 100%; justify-content: center; }
+}

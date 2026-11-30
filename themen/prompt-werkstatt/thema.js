@@ -135,7 +135,7 @@ window.LERN_THEMEN.push({
         "<li><strong>DSGVO:</strong> Verarbeitet ein Anbieter personenbezogene Daten im Auftrag, braucht es in der Regel einen Auftragsverarbeitungsvertrag (Art. 28 DSGVO). Das entscheidet die Kanzlei, nicht du allein im Browser.</li>" +
         "<li><strong>Training abschalten:</strong> Bei privaten ChatGPT-Konten heißt der Schalter „Das Modell für alle verbessern“ (Einstellungen, Datenkontrollen). Bei ChatGPT Business, Enterprise und der API nutzt OpenAI Ein- und Ausgaben laut eigener Aussage standardmäßig nicht zum Training. Das ändert nichts an der Grundregel.</li>" +
         "<li><strong>Anonymisieren reicht oft nicht:</strong> Ort, Datum und ein ungewöhnlicher Sachverhalt machen eine Person schnell erkennbar. Lieber gleich mit ausgedachten Beispielen arbeiten.</li>" +
-        "<li><strong>KI-Kompetenz:</strong> Seit dem 2. Februar 2025 verlangt der EU AI Act (Art. 4) von Unternehmen, die KI einsetzen, ausreichende KI-Kompetenz ihres Personals. Eine interne KI-Richtlinie, welche Werkzeuge für was erlaubt sind, ist sinnvoll.</li>" +
+        "<li><strong>KI-Kompetenz:</strong> Seit dem 2. Februar 2025 gilt Art. 4 des EU AI Act. Seit der Änderung durch den Digital Omnibus (Juli 2026) müssen Unternehmen, die KI einsetzen, Maßnahmen ergreifen, um die KI-Kompetenz ihres Personals zu fördern. Ein bestimmtes Niveau müssen sie nicht garantieren. Eine interne KI-Richtlinie, welche Werkzeuge für was erlaubt sind, ist sinnvoll.</li>" +
         "</ul>" +
         "<p><strong>Was darf rein?</strong> Öffentliche Infos, eigene Entwürfe ohne Personenbezug, Keyword-Listen, veröffentlichte Artikel, Gesetzestexte, ausgedachte Beispiele. <strong>Was nicht?</strong> Namen, Kontaktdaten, Aktenzeichen, Schriftsätze, E-Mails von Mandanten, interne Zahlen, Passwörter.</p>" +
 
@@ -254,7 +254,7 @@ window.LERN_THEMEN.push({
     { vorne: "Wie heißt der Trainings-Schalter in privaten ChatGPT-Konten?", hinten: "„Das Modell für alle verbessern“ unter Einstellungen, Datenkontrollen." },
     { vorne: "Trainiert OpenAI mit Daten aus ChatGPT Business, Enterprise und API?", hinten: "Laut OpenAI standardmäßig nicht. Die Grundregel „keine Mandantendaten“ gilt trotzdem." },
     { vorne: "Warum reicht Anonymisieren oft nicht?", hinten: "Ort, Datum und ein ungewöhnlicher Sachverhalt machen Personen schnell wieder erkennbar. Besser gleich ausgedachte Beispiele." },
-    { vorne: "Was verlangt Art. 4 des EU AI Act seit dem 2.2.2025?", hinten: "Unternehmen, die KI einsetzen, müssen für ausreichende KI-Kompetenz ihres Personals sorgen." },
+    { vorne: "Was verlangt Art. 4 des EU AI Act seit dem 2.2.2025?", hinten: "Unternehmen, die KI einsetzen, müssen Maßnahmen ergreifen, um die KI-Kompetenz ihres Personals zu fördern. Bis zum Digital Omnibus (Juli 2026) sollten sie ein ausreichendes Niveau sicherstellen, jetzt muss kein bestimmtes Niveau mehr garantiert werden." },
     { vorne: "Was sind die häufigsten Prompt-Fehler?", hinten: "Zu wenig Kontext, alles in einen Prompt, widersprüchliche Vorgaben, nur Verbote, nicht nachschärfen, Ergebnis ungeprüft übernehmen." }
   ],
 
@@ -360,9 +360,9 @@ window.LERN_THEMEN.push({
     },
     {
       frage: "Was verlangt Art. 4 des EU AI Act seit dem 2. Februar 2025?",
-      optionen: ["Eine Kennzeichnung jedes Blogartikels als KI-Text", "Ausreichende KI-Kompetenz beim Personal von Unternehmen, die KI einsetzen", "Ein Verbot von ChatGPT in Kanzleien", "Eine Genehmigung durch die BRAK"],
+      optionen: ["Eine Kennzeichnung jedes Blogartikels als KI-Text", "Maßnahmen, um die KI-Kompetenz des Personals zu fördern", "Ein Verbot von ChatGPT in Kanzleien", "Eine Genehmigung durch die BRAK"],
       richtig: [1],
-      erklaerung: "Art. 4 regelt die KI-Kompetenz. Schulungen und eine interne KI-Richtlinie sind der übliche Weg.",
+      erklaerung: "Art. 4 regelt die KI-Kompetenz. Seit dem Digital Omnibus (Juli 2026) müssen Maßnahmen zur Förderung ergriffen werden, ein bestimmtes Niveau ist nicht zu garantieren. Schulungen und eine interne KI-Richtlinie sind der übliche Weg.",
       quelle: "Assistenten, Qualitätskontrolle und Datenschutz"
     },
 
@@ -737,7 +737,7 @@ window.LERN_THEMEN.push({
     {"begriff":"Format (Prompt)","kurz":"Der Baustein, der festlegt, wie das Ergebnis aussieht: Länge, Gliederung, Zeichenlimits, Tonalität, Tabelle oder Fließtext.","mehr":"Positiv formulieren: „Schreibe in Absätzen“ wirkt besser als „keine Aufzählungen“.","siehe":["Prompt-Bausteine","Zeichenlimit"]},
     {"begriff":"Grenzen (Prompt)","kurz":"Angaben, was tabu oder unsicher ist, etwa keine Erfolgsversprechen oder Rechtsaussagen mit [prüfen] markieren.","siehe":["Prompt-Bausteine"]},
     {"begriff":"Halluzination","kurz":"Die KI erfindet plausibel klingende, aber falsche Angaben, z. B. Paragrafen, Aktenzeichen, Zahlen oder Zitate.","mehr":"Gegenmittel: „weiß ich nicht“ erlauben, Quellen verlangen, Material mitgeben und selbst prüfen.","siehe":["Unsicherheit erlauben","Faktencheck","Primärquelle"]},
-    {"begriff":"KI-Kompetenz (Art. 4 AI Act)","kurz":"Pflicht aus dem EU AI Act seit 2. Februar 2025: Unternehmen, die KI einsetzen, sollen für ausreichende KI-Kompetenz ihres Personals sorgen.","mehr":"Sinnvoll ist eine interne KI-Richtlinie, welche Werkzeuge wofür erlaubt sind.","siehe":["KI-Richtlinie"]},
+    {"begriff":"KI-Kompetenz (Art. 4 AI Act)","kurz":"Pflicht aus dem EU AI Act seit 2. Februar 2025: Unternehmen, die KI einsetzen, müssen Maßnahmen zur Förderung der KI-Kompetenz ihres Personals ergreifen.","mehr":"Sinnvoll ist eine interne KI-Richtlinie, welche Werkzeuge wofür erlaubt sind.","siehe":["KI-Richtlinie"]},
     {"begriff":"KI-Richtlinie","kurz":"Interne Regel eines Unternehmens, welche KI-Werkzeuge für welche Aufgaben erlaubt sind.","mehr":"Hilft, die Anforderungen an KI-Kompetenz und Datenschutz im Alltag umzusetzen.","siehe":["KI-Kompetenz (Art. 4 AI Act)","Mandantendaten"]},
     {"begriff":"Kollegen-Test","kurz":"Zeig den Prompt jemandem ohne Vorwissen: Wäre die Person verwirrt, ist es die KI auch.","mehr":"Empfehlung aus Anthropics Prompt-Leitfaden. Stell dir die KI als fähige neue Mitarbeiterin am ersten Tag vor.","siehe":["Kontext (Prompt)","Prompt"]},
     {"begriff":"Kontext (Prompt)","kurz":"Der Baustein, der sagt, für wen der Text ist, wo er erscheint, was das Ziel ist und was es schon gibt.","mehr":"Meist der größte Hebel. Auch das Warum einer Regel hilft, damit die KI sie sinnvoll anwendet.","siehe":["Prompt-Bausteine","Kollegen-Test"]},

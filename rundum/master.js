@@ -88,43 +88,53 @@ const RUNDUM_KANAELE = [
   ["PR / Partner", "Presse, Creator", "Fachbeitrag", "Bewertungen", "Empfehlung"]
 ];
 
-function viewRundumGanzes() {
+function viewRundumGanzes(sub) {
   let nr = 0;
   const link = (id) => {
     const b = RUNDUM.find((x) => x.id === id);
     return b ? `<a class="rd-link" href="#/rundum/${b.id}" style="--c:${rundumGruppe(b).color};">${icon(b.icon)}${esc(b.titel)}</a>` : "";
   };
+  const zusammen = [
+    { art: "tabelle", titel: "Wer füttert wen?", text: "Kein Bereich arbeitet für sich. Links steht, wer etwas liefert, in der Mitte, wer es nutzt, und rechts, was dadurch besser wird.", spalten: ["Liefert", "Nutzt es", "Was passiert"], zeilen: RUNDUM_WIRKUNG },
+    { art: "tabelle", titel: "Jeder Kanal in jeder Stufe", text: "Derselbe Kanal hat je nach Stufe eine andere Aufgabe. Lies senkrecht, um eine Stufe zu planen, und waagerecht, um einen Kanal zu planen.", spalten: ["Kanal", "TOFU", "MOFU", "BOFU", "Bindung"], zeilen: RUNDUM_KANAELE },
+    { art: "funnel", titel: "Die Kampagne in Zahlen", text: "Ausgedachte Zahlen bei 1.800 € Gesamtkosten. So rechnest du deine eigene Kampagne Stufe für Stufe durch.", stufen: [["60.000", "Impressionen", "TOFU: Menschen sehen Anzeige, Post oder Suchergebnis.", ""], ["1.800", "Besucher", "3 % kommen auf die Seite.", "1 € pro Besucher"], ["180", "Leads", "MOFU: 10 % holen die Checkliste.", "10 € pro Lead"], ["27", "Anfragen", "BOFU: 15 % der Leads fragen an.", "66,67 € pro Anfrage"], ["9", "Mandate", "Ein Drittel der Anfragen wird zum Mandat.", "200 € pro Mandat"]] },
+    { art: "erklaerung", titel: "Was sagen dir diese Zahlen?", text: "Eine Zahl allein ist weder gut noch schlecht. Erst mit dem Ziel und dem Wert eines Mandats kannst du entscheiden.", teile: [["Hat es sich gelohnt?", [["Rechnung", "Wenn ein Mandat nach allen übrigen Kosten im Schnitt 500 € einbringt, sind das 9 × 500 = 4.500 €. Bei 1.800 € Werbekosten bleiben 2.700 €. Der ROI beträgt 2.700 ÷ 1.800 = 150 %."]]], ["Wo zuerst verbessern?", [["Rechnung", "Steigt die Leadquote von 10 auf 12 %, werden aus 180 Leads 216 und bei gleichen weiteren Quoten rund 10,8 statt 9 Mandate, also 20 % mehr ohne zusätzliches Werbebudget."], ["Merke", "Eine Verbesserung in einer Stufe wirkt in allen Stufen darunter weiter."]]]] }
+  ];
+  const reiter = RUNDUM_REISE.map(([titel, text, schritte], i) => [
+    titel.toLowerCase(),
+    titel,
+    `${i === 0 ? `<div class="rd-sec">${rundumKlapp({ art: "kreislauf", titel: "Vier Etappen, ein Kreislauf", text: "Planen legt fest, wohin es geht. Vorbereiten baut das Ziel. Starten bringt Menschen dorthin. Auswerten zeigt, was besser werden muss, und damit beginnt die nächste Planung.", schritte: RUNDUM_REISE.map(([t, d]) => [t, d]) }, "kreislauf", false)}</div>` : ""}<section class="rd-sec"><h2>${esc(titel)} <small>${esc(text)}</small></h2><ol class="rd-reise" start="${nr + 1}">${schritte
+      .map(([t, d, e, ids, w]) => {
+        nr += 1;
+        return `<li class="card"><b class="rd-reise-nr">${nr}</b><div><h3>${esc(t)}</h3><p>${esc(d)}</p><dl><dt>Ergebnis</dt><dd>${esc(e)}</dd><dt>Warum jetzt</dt><dd>${esc(w)}</dd></dl><p class="rd-links">${ids.map(link).join("")}</p></div></li>`;
+      })
+      .join("")}</ol></section>`
+  ]);
+  reiter.push(["zusammenspiel", "Zusammenspiel", `<section class="rd-sec"><h2>So greift alles ineinander</h2>${rundumGrafiken(zusammen, null, 0)}</section>
+      <section class="rd-sec"><h2>Und wenn du Produkte verkaufst?</h2><article class="card rd-reise"><p>Der Weg bleibt gleich. Nur das Ziel ändert sich: Statt einer Anfrage steht am Ende der Kauf. Aus der Landingpage wird die Produktseite, aus dem Formular der Checkout, und statt Mandaten rechnest du mit Bestellungen, Warenkorbwert und ROAS. Auf einem Marktplatz übernimmt die Plattform Reichweite und Kasse, dafür gelten ihre Regeln und Gebühren.</p><p class="rd-links">${link("shop")}${link("marktplatz")}</p></article></section>`]);
+  const aktiv = reiter.some((r) => r[0] === sub) ? sub : reiter[0][0];
+  const label = aktiv === reiter[0][0] ? "" : reiter.find((r) => r[0] === aktiv)[1];
   return {
     title: "Das große Ganze",
+    lastSub: label ? `Rundum · ${label}` : "Rundum",
     back: "#/rundum",
     crumbs: rundumCrumbs({ label: "Das große Ganze" }),
     html: `<div class="rd" style="--c:#0f766e;">
       ${pageHead({ eyebrow: "Online-Marketing rundum", title: "Das große Ganze", text: "Wie alle Bereiche zusammenarbeiten, gezeigt an einer Kampagne von der Idee bis zur Auswertung.", color: "#0f766e" })}
       <p class="rd-merke">${icon("bulb")}<span><strong>Das Beispiel</strong>Eine Kanzlei möchte mehr Mandate im Arbeitsrecht. Fall und Zahlen sind ausgedacht. Jeder Schritt nutzt das Ergebnis des vorherigen.</span></p>
-      <div class="rd-blocks rd-sec">${rundumBlock({ art: "kreislauf", titel: "Vier Etappen, ein Kreislauf", text: "Planen legt fest, wohin es geht. Vorbereiten baut das Ziel. Starten bringt Menschen dorthin. Auswerten zeigt, was besser werden muss, und damit beginnt die nächste Planung.", schritte: RUNDUM_REISE.map(([t, d]) => [t, d]) })}</div>
-      ${RUNDUM_REISE.map(
-        ([titel, text, schritte]) => `<section class="rd-sec"><h2>${esc(titel)} <small>${esc(text)}</small></h2><ol class="rd-reise">${schritte
-          .map(([t, d, e, ids, w]) => {
-            nr += 1;
-            return `<li class="card"><b class="rd-reise-nr">${nr}</b><div><h3>${esc(t)}</h3><p>${esc(d)}</p><dl><dt>Ergebnis</dt><dd>${esc(e)}</dd><dt>Warum jetzt</dt><dd>${esc(w)}</dd></dl><p class="rd-links">${ids.map(link).join("")}</p></div></li>`;
-          })
-          .join("")}</ol></section>`
-      ).join("")}
-      <section class="rd-sec"><h2>So greift alles ineinander</h2><div class="rd-blocks">
-        ${rundumBlock({ art: "tabelle", titel: "Wer füttert wen?", text: "Kein Bereich arbeitet für sich. Links steht, wer etwas liefert, in der Mitte, wer es nutzt, und rechts, was dadurch besser wird.", spalten: ["Liefert", "Nutzt es", "Was passiert"], zeilen: RUNDUM_WIRKUNG })}
-        ${rundumBlock({ art: "tabelle", titel: "Jeder Kanal in jeder Stufe", text: "Derselbe Kanal hat je nach Stufe eine andere Aufgabe. Lies senkrecht, um eine Stufe zu planen, und waagerecht, um einen Kanal zu planen.", spalten: ["Kanal", "TOFU", "MOFU", "BOFU", "Bindung"], zeilen: RUNDUM_KANAELE })}
-        ${rundumBlock({ art: "funnel", titel: "Die Kampagne in Zahlen", text: "Ausgedachte Zahlen bei 1.800 € Gesamtkosten. So rechnest du deine eigene Kampagne Stufe für Stufe durch.", stufen: [["60.000", "Impressionen", "TOFU: Menschen sehen Anzeige, Post oder Suchergebnis.", ""], ["1.800", "Besucher", "3 % kommen auf die Seite.", "1 € pro Besucher"], ["180", "Leads", "MOFU: 10 % holen die Checkliste.", "10 € pro Lead"], ["27", "Anfragen", "BOFU: 15 % der Leads fragen an.", "66,67 € pro Anfrage"], ["9", "Mandate", "Ein Drittel der Anfragen wird zum Mandat.", "200 € pro Mandat"]] })}
-        ${rundumBlock({ art: "erklaerung", titel: "Was sagen dir diese Zahlen?", text: "Eine Zahl allein ist weder gut noch schlecht. Erst mit dem Ziel und dem Wert eines Mandats kannst du entscheiden.", teile: [["Hat es sich gelohnt?", [["Rechnung", "Wenn ein Mandat nach allen übrigen Kosten im Schnitt 500 € einbringt, sind das 9 × 500 = 4.500 €. Bei 1.800 € Werbekosten bleiben 2.700 €. Der ROI beträgt 2.700 ÷ 1.800 = 150 %."]]], ["Wo zuerst verbessern?", [["Rechnung", "Steigt die Leadquote von 10 auf 12 %, werden aus 180 Leads 216 und bei gleichen weiteren Quoten rund 10,8 statt 9 Mandate, also 20 % mehr ohne zusätzliches Werbebudget."], ["Merke", "Eine Verbesserung in einer Stufe wirkt in allen Stufen darunter weiter."]]]] })}
-      </div></section>
-      <section class="rd-sec"><h2>Und wenn du Produkte verkaufst?</h2><article class="card rd-reise"><p>Der Weg bleibt gleich. Nur das Ziel ändert sich: Statt einer Anfrage steht am Ende der Kauf. Aus der Landingpage wird die Produktseite, aus dem Formular der Checkout, und statt Mandaten rechnest du mit Bestellungen, Warenkorbwert und ROAS. Auf einem Marktplatz übernimmt die Plattform Reichweite und Kasse, dafür gelten ihre Regeln und Gebühren.</p><p class="rd-links">${link("shop")}${link("marktplatz")}</p></article></section>
+      <div class="rd-reiter-start"></div>
+      ${rundumReiterHtml(reiter, aktiv, "Das große Ganze")}
       <div class="rd-actions"><a class="btn btn-primary" href="#/rundum/test">${icon("award")} Zum Master-Test</a><a class="btn btn-soft" href="#/rundum/funnel">${icon("journey")} Funnel im Detail</a></div>
-    </div>`
+    </div>`,
+    mount(root) {
+      rundumReiterMount(root, { basis: "#/rundum/ganzes", start: reiter[0][0], titel: "Das große Ganze", sub: "Rundum" });
+    }
   };
 }
 
 /* ---------- Master-Test: [Bereich, Frage, richtig, falsch, falsch, falsch, Erklärung] ---------- */
 
-const RUNDUM_TEST = [
+const RUNDUM_TEST = window.LERN_RUNDUM_TEST = [
   ["strategie", "Womit beginnt eine gute Marketing-Strategie?", "Mit Analyse, Ziel und Zielgruppe", "Mit der Auswahl der Kanäle", "Mit dem Design der Anzeigen", "Mit dem Kauf eines CRM-Systems", "Kanäle und Maßnahmen folgen erst, wenn klar ist, wen du wofür erreichen willst."],
   ["strategie", "Welches Ziel ist SMART formuliert?", "20 statt 12 Anfragen pro Monat bis 30. Juni", "Deutlich bekannter werden als die Konkurrenz", "Bis zum Jahresende möglichst viele Anfragen", "Regelmäßig hochwertige Beiträge posten", "Nur hier sind Messgröße, Zielwert und Termin eindeutig."],
   ["funnel", "Jemand sucht „Abfindung Höhe Vergleich“. Welche Stufe ist das am ehesten?", "MOFU", "TOFU", "BOFU", "Bindung", "Die Person kennt ihr Problem und wägt Lösungen ab."],

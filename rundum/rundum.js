@@ -3,7 +3,9 @@
 /* ==========================================================================
    Online-Marketing rundum: Nachschlage-Landkarte
      #/rundum                 Landkarte mit allen Bereichen
-     #/rundum/<id>            ein Bereich (Grafiken, Vorgehen, Begriffe, Check)
+     #/rundum/<id>            ein Bereich, Reiter „Überblick“
+     #/rundum/<id>/<reiter>   vorgehen, begriffe, fehler, check, mehr
+     #/rundum/<id>/bild/<n>   Überblick mit geöffneter Grafik n (0 = erste)
      #/rundum/<id>/karten     Begriffe und Fragen des Bereichs als Karteikarten
      #/rundum/spickzettel     alle Begriffe, Formeln und Anleitungen filterbar
    Wird VOR main.js geladen und nutzt dessen Helfer erst beim Aufruf.
@@ -300,6 +302,121 @@ function rundumBlock(x) {
   </article>`;
 }
 
+/* Dieselbe Grafik als aufklappbarer Abschnitt (Text und Grafik bleiben zusammen) */
+function rundumKlapp(x, n, offen) {
+  return `<details class="card rd-block rd-klapp" id="rd-bild-${n}" data-art="${esc(x.art)}"${offen ? " open" : ""}>
+    <summary><h3>${esc(x.titel)}</h3>${icon("arrowRight")}</summary>
+    ${x.text ? `<p class="rd-text">${esc(x.text)}</p>` : ""}
+    ${RD_BLOCK[x.art] ? RD_BLOCK[x.art](x) : ""}
+  </details>`;
+}
+
+/* Aufklappbare Grafiken mit Inhaltsliste. basis fehlt = keine Links zu einzelnen Grafiken. */
+function rundumGrafiken(bloecke, basis, offen) {
+  return `<div class="rd-grafiken">
+    <div class="rd-inhalt-kopf"><strong>${plural(bloecke.length, "Grafik", "Grafiken")}</strong><button class="rd-alle" type="button">Alle aufklappen</button></div>
+    ${basis ? `<nav class="rd-inhalt" aria-label="Grafiken auf dieser Seite"><ol>${bloecke.map((x, n) => `<li><a href="${basis}/bild/${n}" data-bild="${n}">${esc(x.titel)}</a></li>`).join("")}</ol></nav>` : ""}
+    <div class="rd-blocks">${bloecke.map((x, n) => rundumKlapp(x, n, n === offen)).join("")}</div>
+  </div>`;
+}
+
+/* ---------- Reiter: wechseln ohne Neuaufbau, die Adresse wird ersetzt statt angehängt ---------- */
+
+/* reiter: [[schlüssel, Beschriftung, html]] */
+function rundumReiterHtml(reiter, aktiv, label) {
+  const weiter = (i) => {
+    const n = reiter[i + 1];
+    return n ? `<div class="rd-weiter"><button class="btn btn-soft" type="button" data-reiter="${n[0]}">Weiter: ${esc(n[1])} ${icon("arrowRight")}</button></div>` : "";
+  };
+  return `<div class="tabs rd-reiter" role="tablist" aria-label="${esc(label)}">${reiter
+    .map(([k, l]) => `<button class="tab ${k === aktiv ? "is-active" : ""}" type="button" role="tab" id="rd-tab-${k}" aria-controls="rd-panel-${k}" aria-selected="${k === aktiv}" tabindex="${k === aktiv ? 0 : -1}" data-tab="${k}">${esc(l)}</button>`)
+    .join("")}</div>
+  ${reiter
+    .map(([k, , html], i) => `<div class="rd-panel" role="tabpanel" id="rd-panel-${k}" aria-labelledby="rd-tab-${k}" tabindex="0" ${k === aktiv ? "" : "hidden"}>${html}${weiter(i)}</div>`)
+    .join("")}`;
+}
+
+function rundumReiterMount(root, { basis, start, titel, sub }) {
+  const tabs = [...root.querySelectorAll("[data-tab]")];
+  const leiste = root.querySelector(".rd-reiter");
+  const merke = (hash, label) => {
+    try {
+      history.replaceState(null, "", hash);
+    } catch (error) {
+      /* Safari begrenzt schnelle Wechsel, der Reiter selbst funktioniert trotzdem */
+    }
+    saveJSON(LAST_KEY, { hash, label: titel, sub: label ? `${sub} · ${label}` : sub });
+  };
+  const mitte = (t) => (leiste.scrollLeft = t.offsetLeft - leiste.offsetLeft - (leiste.clientWidth - t.offsetWidth) / 2);
+  mitte(tabs.find((t) => t.classList.contains("is-active")));
+
+  const zeige = (k, fokus) => {
+    tabs.forEach((t) => {
+      const an = t.dataset.tab === k;
+      t.classList.toggle("is-active", an);
+      t.setAttribute("aria-selected", an);
+      t.tabIndex = an ? 0 : -1;
+      root.querySelector(`#rd-panel-${t.dataset.tab}`).hidden = !an;
+      if (an) {
+        mitte(t);
+        merke(k === start ? basis : `${basis}/${k}`, k === start ? "" : t.textContent);
+        if (fokus) t.focus({ preventScroll: true });
+      }
+    });
+    /* Wer schon nach unten gescrollt hat, landet am Anfang des neuen Reiters */
+    const kopf = root.querySelector(".rd-reiter-start");
+    if (kopf.getBoundingClientRect().top < parseFloat(getComputedStyle(kopf).scrollMarginTop)) kopf.scrollIntoView({ block: "start", behavior: "instant" });
+  };
+  tabs.forEach((t, i) => {
+    t.addEventListener("click", () => zeige(t.dataset.tab));
+    t.addEventListener("keydown", (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const ziel = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+      if (ziel === undefined) return;
+      e.preventDefault();
+      zeige(tabs[(ziel + tabs.length) % tabs.length].dataset.tab, true);
+    });
+  });
+  root.querySelectorAll("[data-reiter]").forEach((btn) => btn.addEventListener("click", () => zeige(btn.dataset.reiter, true)));
+
+  root.querySelectorAll(".rd-grafiken").forEach((box) => {
+    const alle = [...box.querySelectorAll(".rd-klapp")];
+    const knopf = box.querySelector(".rd-alle");
+    const stand = () => (knopf.textContent = alle.every((d) => d.open) ? "Alle zuklappen" : "Alle aufklappen");
+    knopf.addEventListener("click", () => {
+      const auf = !alle.every((d) => d.open);
+      alle.forEach((d) => (d.open = auf));
+      stand();
+    });
+    alle.forEach((d) => d.addEventListener("toggle", stand));
+    box.querySelectorAll("[data-bild]").forEach((a) =>
+      a.addEventListener("click", (e) => {
+        if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+        e.preventDefault();
+        merke(a.getAttribute("href"), "");
+        rundumZeigeBild(root, a.dataset.bild, true);
+      })
+    );
+  });
+}
+
+/* Erst nach render() scrollen, sonst springt die Seite wieder nach oben */
+function rundumSpringe(el) {
+  setTimeout(() => el && el.isConnected && el.scrollIntoView({ block: "start", behavior: "instant" }), 0);
+}
+
+function rundumZeigeBild(root, n, fokus) {
+  const el = root.querySelector(`#rd-bild-${n}`);
+  if (!el) return;
+  el.open = true;
+  el.classList.remove("is-neu");
+  void el.offsetWidth;
+  el.classList.add("is-neu");
+  setTimeout(() => el.classList.remove("is-neu"), 2400);
+  if (fokus) el.querySelector("summary").focus({ preventScroll: true });
+  rundumSpringe(el);
+}
+
 /* ==========================================================================
    Landkarte
    ========================================================================== */
@@ -343,7 +460,7 @@ function rundumRad() {
 function viewRundum(id, sub) {
   Object.assign(ICONS, RUNDUM_ICONS);
   if (!id) return viewRundumKarte();
-  if (id === "ganzes") return viewRundumGanzes();
+  if (id === "ganzes") return viewRundumGanzes(sub);
   if (id === "test") return viewRundumTest();
   if (id === "spickzettel") return viewRundumSpick(sub || "begriffe");
   const b = RUNDUM.find((x) => x.id === id);
@@ -418,58 +535,68 @@ function viewRundumBereich(b) {
   const next = RUNDUM[i + 1];
   const modul = b.modul && wbModules.find((m) => m.id === b.modul);
   const s = rundumStand(b.id);
-  const anker = [["bild", "Überblick"], ["vorgehen", "So geht’s"], ["begriffe", "Begriffe"], ["fehler", "Fehler"], ["check", "Check"]];
+  const basis = `#/rundum/${b.id}`;
+  const [, , sub, dritter] = currentRoute();
+  const bild = sub === "bild" && /^\d+$/.test(dritter || "") && b.bloecke[Number(dritter)] ? Number(dritter) : null;
+  const mehr = (rundumThemenHtml(b) + pluginCall("rundum", b).join("")).trim();
+  const frischKnopf = (art) => `<button class="btn ${art}" type="button" data-rd-frisch>${icon("check")} Aufgefrischt</button>`;
+
+  const reiter = [
+    ["ueberblick", "Überblick", `<h2 class="rd-nur-vorlesen">Überblick</h2>${rundumGrafiken(b.bloecke, basis, bild === null ? 0 : bild)}`],
+    ["vorgehen", "So geht’s", `<section class="rd-sec"><h2>${esc(b.vorgehen.titel)}</h2>
+        <article class="card"><ol class="rd-nums">${b.vorgehen.schritte.map(([t, d]) => `<li><div><strong>${esc(t)}</strong><span>${esc(d)}</span></div></li>`).join("")}</ol></article></section>`],
+    ["begriffe", "Begriffe", `<section class="rd-sec"><h2>Die wichtigsten Begriffe</h2>
+        <dl class="card rd-begriffe">${b.begriffe.map(([t, k, bsp]) => `<div><dt>${esc(t)}</dt><dd>${esc(k)}${bsp ? `<em>${esc(bsp)}</em>` : ""}</dd></div>`).join("")}</dl></section>`],
+    ["fehler", "Fehler & Check", `<section class="rd-sec"><h2>Typische Fehler</h2>
+        <article class="card rd-fehler">${b.fehler.map(([f, r]) => `<div><span class="is-x">${icon("x")}${esc(f)}</span><span class="is-ok">${icon("check")}${esc(r)}</span></div>`).join("")}</article></section>
+      <section class="rd-sec" id="rd-check"><h2>Weißt du es noch?</h2>
+        <p class="rd-text">Erst im Kopf beantworten, dann antippen.</p>
+        <div class="stack">${b.check.map(([q, a]) => `<details class="card hit"><summary><strong>${esc(q)}</strong></summary><p>${esc(a)}</p></details>`).join("")}</div></section>`],
+    ["mehr", "Mehr", mehr || `<section class="rd-sec"><h2>Hier geht’s weiter</h2><p class="rd-text">Zu diesem Bereich gibt es noch kein eigenes Thema. Damit kannst du weiterüben:</p><div class="tile-grid">
+        ${tile({ href: `${basis}/karten`, title: "Karteikarten", text: "Begriffe und Fragen dieses Bereichs", iconName: "cards", color: g.color })}
+        ${tile({ href: "#/rundum/ganzes", title: "Das große Ganze", text: "Wie alle Bereiche zusammenarbeiten", iconName: "mindmap", color: g.color })}
+        ${tile({ href: "#/rundum/spickzettel", title: "Spickzettel", text: "Alle Begriffe, Formeln und Anleitungen", iconName: "list", color: g.color })}</div></section>`]
+  ];
+  const aktiv = sub === "check" ? "fehler" : reiter.some((r) => r[0] === sub) ? sub : "ueberblick";
+  const label = aktiv === "ueberblick" ? "" : reiter.find((r) => r[0] === aktiv)[1];
 
   return {
     title: b.titel,
-    lastSub: "Rundum",
+    lastSub: label ? `Rundum · ${label}` : "Rundum",
     back: "#/rundum",
     crumbs: rundumCrumbs({ label: b.titel }),
     html: `
       <div class="rd" style="--c:${g.color}; --c-soft:${hexToSoft(g.color)};">
       ${pageHead({ eyebrow: g.titel, title: esc(b.titel), text: esc(b.kurz), color: g.color })}
       <p class="rd-merke">${icon("bulb")}<span><strong>Merksatz</strong>${esc(b.merke)}</span></p>
-      <nav class="rd-sprung" aria-label="Auf dieser Seite">${anker.map(([k, l]) => `<button class="chip" type="button" data-sprung="${k}">${l}</button>`).join("")}</nav>
+      <div class="rd-status"><span class="rd-stand is-${s.status}" data-rd-stand role="status">${esc(s.label)}</span>${frischKnopf("btn-soft")}</div>
+      <div class="rd-reiter-start"></div>
+      ${rundumReiterHtml(reiter, aktiv, b.titel)}
 
-      <section class="rd-sec" id="rd-bild"><h2>Überblick</h2><div class="rd-blocks">${b.bloecke.map(rundumBlock).join("")}</div></section>
+      <div class="rd-actions rd-fuss">
+        ${frischKnopf("btn-primary")}
+        <a class="btn btn-soft" href="${basis}/karten">${icon("cards")} Als Karteikarten</a>
+        ${modul ? `<a class="btn btn-ghost" href="#/weiterbildung/modul/${modul.id}/quiz">${icon("quiz")} Quiz zu Modul ${modul.id}</a>` : ""}
+      </div>
 
-      <section class="rd-sec" id="rd-vorgehen"><h2>${esc(b.vorgehen.titel)}</h2>
-        <article class="card"><ol class="rd-nums">${b.vorgehen.schritte.map(([t, d]) => `<li><div><strong>${esc(t)}</strong><span>${esc(d)}</span></div></li>`).join("")}</ol></article></section>
-
-      <section class="rd-sec" id="rd-begriffe"><h2>Die wichtigsten Begriffe</h2>
-        <dl class="card rd-begriffe">${b.begriffe.map(([t, k, bsp]) => `<div><dt>${esc(t)}</dt><dd>${esc(k)}${bsp ? `<em>${esc(bsp)}</em>` : ""}</dd></div>`).join("")}</dl></section>
-
-      <section class="rd-sec" id="rd-fehler"><h2>Typische Fehler</h2>
-        <article class="card rd-fehler">${b.fehler.map(([f, r]) => `<div><span class="is-x">${icon("x")}${esc(f)}</span><span class="is-ok">${icon("check")}${esc(r)}</span></div>`).join("")}</article></section>
-
-      <section class="rd-sec" id="rd-check"><h2>Weißt du es noch?</h2>
-        <p class="rd-text">Erst im Kopf beantworten, dann antippen.</p>
-        <div class="stack">${b.check.map(([q, a]) => `<details class="card hit"><summary><strong>${esc(q)}</strong></summary><p>${esc(a)}</p></details>`).join("")}</div>
-        <div class="rd-actions">
-          <button class="btn btn-primary" type="button" id="rdFrisch">${icon("check")} Aufgefrischt</button>
-          <a class="btn btn-soft" href="#/rundum/${b.id}/karten">${icon("cards")} Als Karteikarten</a>
-          ${modul ? `<a class="btn btn-ghost" href="#/weiterbildung/modul/${modul.id}/quiz">${icon("quiz")} Quiz zu Modul ${modul.id}</a>` : ""}
-        </div>
-        <p class="rd-stand is-${s.status}" id="rdStand" aria-live="polite">${esc(s.label)}</p></section>
-
-      ${rundumThemenHtml(b)}
-
-      <nav class="pager">
+      <nav class="pager" aria-label="Nachbarbereiche">
         ${prev ? `<a class="pager-link" href="#/rundum/${prev.id}"><small>Vorheriges</small><span>${esc(prev.titel)}</span></a>` : "<span></span>"}
         ${next ? `<a class="pager-link is-next" href="#/rundum/${next.id}"><small>Nächstes</small><span>${esc(next.titel)}</span></a>` : "<span></span>"}
       </nav>
       </div>`,
     mount(root) {
-      root.querySelectorAll("[data-sprung]").forEach((btn) =>
-        btn.addEventListener("click", () => root.querySelector(`#rd-${btn.dataset.sprung}`).scrollIntoView({ block: "start" }))
+      rundumReiterMount(root, { basis, start: "ueberblick", titel: b.titel, sub: "Rundum" });
+      root.querySelectorAll("[data-rd-frisch]").forEach((btn) =>
+        btn.addEventListener("click", () => {
+          saveJSON(RUNDUM_KEY, { ...loadJSON(RUNDUM_KEY, {}), [b.id]: todayStr() });
+          const el = root.querySelector("[data-rd-stand]");
+          el.className = "rd-stand is-frisch";
+          el.textContent = rundumStand(b.id).label;
+          toast(`${b.titel}: aufgefrischt`);
+        })
       );
-      root.querySelector("#rdFrisch").addEventListener("click", () => {
-        saveJSON(RUNDUM_KEY, { ...loadJSON(RUNDUM_KEY, {}), [b.id]: todayStr() });
-        const el = root.querySelector("#rdStand");
-        el.className = "rd-stand is-frisch";
-        el.textContent = rundumStand(b.id).label;
-        toast(`${b.titel}: aufgefrischt`);
-      });
+      if (bild !== null) rundumZeigeBild(root, bild);
+      else if (sub === "check") rundumSpringe(root.querySelector("#rd-check"));
     }
   };
 }

@@ -10,6 +10,8 @@
      #/weiterbildung/modul/<id>/<tab>    Modul (quiz | karten | uebungen | tipps)
      #/weiterbildung/zufall              Zufallsmodus
      #/weiterbildung/pruefung            Prüfungsmodus
+     #/lernen, #/anwenden, #/nachschlagen  Bereiche der Leiste unten
+     #/plan, #/ausgesetzt                Lernplan, ausgesetzte Karten
      #/rundum[/<id>]                     Online-Marketing rundum (rundum/rundum.js)
      #/thema/<id>                        Themen-Bereich (z. B. SEO-Tutorial)
      #/thema/<id>/<bereich>              Audio, Video, Quiz, Lernkarten, ...
@@ -21,6 +23,21 @@ const backEl = document.getElementById("backBtn");
 
 const wbModules = window.modules || [];
 const themen = (window.LERN_THEMEN || []).filter((t) => t && t.id && t.titel);
+
+/* Eigenständige Bereiche, siehe PLUGINS.md. Ein Fehler dort darf die App nicht stoppen. */
+const PLUGINS = window.LERN_PLUGINS || [];
+function pluginCall(hook, ...args) {
+  return PLUGINS.filter((p) => typeof p[hook] === "function")
+    .map((p) => {
+      try {
+        return p[hook](...args);
+      } catch (error) {
+        console.error(p.id, hook, error);
+        return null;
+      }
+    })
+    .filter(Boolean);
+}
 
 const LEARNED_KEY = "lernapp-learned-modules";
 const DECK_KEY = "lernapp-decks";
@@ -101,7 +118,11 @@ function loadJSON(key, fallback) {
   }
 }
 
+/* Nach dem Einspielen einer Sicherung bis zum Neuladen nichts mehr schreiben. */
+let storageLocked = false;
+
 function saveJSON(key, value) {
+  if (storageLocked) return;
   try {
     window.localStorage.setItem(key, JSON.stringify(value));
   } catch (error) {
@@ -269,6 +290,33 @@ function solutionText(q) {
   return (q.correct || []).map((i) => q.options[i]).filter(Boolean).join(" / ");
 }
 
+/* Antworten für eine Anzeige mischen. Liefert eine Kopie, die Quelldaten bleiben unverändert.
+   Feste Reihenfolge: Richtig/Falsch, „Passt das zusammen?“ und Fragen, deren Antworten
+   auf Nummern verweisen („Aussagen 2 und 3“). „Alle Aussagen sind richtig“ bleibt am Ende. */
+const POSITION_REF = /\b(Antwort|Aussage|Option)(en)?\s+([1-9]|[A-E])\b/;
+const ALL_OPTION = /^(alle|alles|keine[rs]?|nichts|beide[s]?)\b.*\b(aussagen?|antworten?|optionen|genannten?|genanntes|oben|drei|vier|davon)\b/i;
+
+function mixOptions(q) {
+  if (!isChoice(q) || !Array.isArray(q.options) || q.options.length < 2) return q;
+  if (q.kind === "tf" || q.kind === "fit") return q;
+  if (q.options.length === 2 && /^(richtig|wahr)$/i.test(stripTags(q.options[0]).trim())) return q;
+  if ([q.prompt, ...q.options].some((text) => POSITION_REF.test(stripTags(text)))) return q;
+  const all = q.options.map((_, i) => i);
+  const last = all.filter((i) => ALL_OPTION.test(stripTags(q.options[i]).trim()));
+  const order = [...shuffle(all.filter((i) => !last.includes(i))), ...last];
+  /* Erklärungen wie „Option 2 ist falsch“ meinen die ursprüngliche Reihenfolge. */
+  const explanation = String(q.explanation || "").replace(/\b(Antwort|Aussage|Option) ([1-9])\b/g, (hit, word, n) => {
+    const pos = order.indexOf(Number(n) - 1);
+    return pos < 0 ? hit : `${word} ${pos + 1}`;
+  });
+  return {
+    ...q,
+    options: order.map((i) => q.options[i]),
+    correct: order.map((from, to) => (q.correct.includes(from) ? to : -1)).filter((i) => i >= 0),
+    explanation
+  };
+}
+
 function sameSelection(a, b) {
   return a.length === b.length && a.every((v) => b.includes(v));
 }
@@ -280,7 +328,18 @@ const MISTAKES_KEY = "lernapp-mistakes";
 const LAST_KEY = "lernapp-last";
 
 const knownCards = new Set(loadJSON(KNOWN_KEY, []));
+/* Liste der Fehler-IDs (Format unverändert). Der Stand je Fehler liegt getrennt in mistakeDays:
+   { <id>: { tage: ["2026-11-30", …], zuletzt: "2026-11-30" } }. Alte Einträge ohne Stand beginnen bei 0 Tagen. */
+const MISTAKE_DAYS_KEY = "lernapp-fehler-tage";
+const MISTAKE_GOAL = 3;
 let mistakes = loadJSON(MISTAKES_KEY, []);
+if (!Array.isArray(mistakes)) mistakes = [];
+let mistakeDays = loadJSON(MISTAKE_DAYS_KEY, {});
+if (!mistakeDays || typeof mistakeDays !== "object" || Array.isArray(mistakeDays)) mistakeDays = {};
+Object.keys(mistakeDays).forEach((id) => {
+  const e = mistakeDays[id];
+  if (!mistakes.includes(id) || !e || !Array.isArray(e.tage)) delete mistakeDays[id];
+});
 
 function hashText(text) {
   let h = 5381;
@@ -298,16 +357,72 @@ function cardId(card) {
 }
 
 function recordAnswer(q, correct, confidence = "") {
-  if (!q || q.type === "open") return;
+  if (!q || q.type === "open") return null;
   trackActivity("frage", correct);
   const id = questionId(q);
   if (correct) srsRate(id, confidence === "geraten" ? 2 : confidence === "sicher" ? 4 : 3);
   else srsRate(id, 1, 1);
+  return updateMistake(id, correct, confidence);
+}
+
+/* Anzahl der Tage, an denen ein Fehler schon richtig beantwortet wurde (0 bis 2). */
+function mistakeProgress(id) {
+  return mistakeDays[id] ? mistakeDays[id].tage.length : 0;
+}
+
+function mistakeRightToday(id) {
+  return !!mistakeDays[id] && mistakeDays[id].zuletzt === todayStr();
+}
+
+/* Ein Fehler ist erst erledigt, wenn er an drei verschiedenen Tagen richtig war.
+   „Geraten“ zählt nicht, eine falsche Antwort setzt zurück. Liefert, was passiert ist. */
+function updateMistake(id, correct, confidence) {
   const has = mistakes.includes(id);
-  if (!correct && !has) mistakes.push(id);
-  else if (correct && has) mistakes = mistakes.filter((x) => x !== id);
-  else return;
+  if (correct && !has) return null;
+  const today = todayStr();
+  let result;
+  if (!correct) {
+    result = { art: has ? "zurueck" : "neu", vorher: mistakeProgress(id), tage: 0 };
+    if (!has) mistakes.push(id);
+    delete mistakeDays[id];
+  } else {
+    const e = mistakeDays[id] || (mistakeDays[id] = { tage: [], zuletzt: "" });
+    e.zuletzt = today;
+    if (confidence === "geraten") result = { art: "geraten", tage: e.tage.length };
+    else if (e.tage.includes(today)) result = { art: "heute", tage: e.tage.length };
+    else {
+      e.tage.push(today);
+      result = { art: "zaehlt", tage: e.tage.length };
+    }
+    if (e.tage.length >= MISTAKE_GOAL) {
+      mistakes = mistakes.filter((x) => x !== id);
+      delete mistakeDays[id];
+      result = { art: "geschafft", tage: MISTAKE_GOAL };
+    }
+  }
   saveJSON(MISTAKES_KEY, mistakes);
+  saveJSON(MISTAKE_DAYS_KEY, mistakeDays);
+  return result;
+}
+
+function mistakeNote(result) {
+  if (!result) return "";
+  const stand = `${result.tage} von ${MISTAKE_GOAL} Tagen`;
+  const text = {
+    neu: "Steht jetzt in „Meine Fehler“. Erledigt ist die Frage, wenn du sie an drei verschiedenen Tagen richtig beantwortest.",
+    zurueck: result.vorher ? "Zurück auf Anfang: 0 von 3 Tagen in „Meine Fehler“." : "",
+    geraten: `Geraten zählt nicht für „Meine Fehler“: weiter ${stand}.`,
+    heute: `Für heute schon gezählt: ${stand}. Die nächste richtige Antwort zählt ab morgen.`,
+    zaehlt: `Meine Fehler: ${stand} geschafft. Die nächste richtige Antwort zählt ab morgen.`,
+    geschafft: "An drei Tagen richtig: Die Frage ist aus „Meine Fehler“ raus."
+  }[result.art];
+  return text ? `<p class="mistake-note">${text}</p>` : "";
+}
+
+function mistakeChip(q) {
+  const id = questionId(q);
+  if (!mistakes.includes(id)) return "";
+  return `<span class="mistake-chip">Fehler · ${mistakeProgress(id)} von ${MISTAKE_GOAL} Tagen</span>`;
 }
 
 function stripTags(text) {
@@ -333,16 +448,16 @@ function allQuestions() {
   wbModules.forEach((m) =>
     m.questions.forEach((q) => {
       const n = normalizeQuestion(q);
-      if (n) list.push({ q: n, label: m.title, group: m.title, color: m.color, href: `#/weiterbildung/modul/${m.id}/quiz` });
+      if (n) list.push({ q: n, gruppe: `wb-${m.id}`, label: m.title, group: m.title, color: m.color, href: `#/weiterbildung/modul/${m.id}/quiz` });
     })
   );
   themen.forEach((t) =>
     (t.quiz || []).forEach((q) => {
       const n = normalizeQuestion(q);
-      if (n) list.push({ q: n, label: t.titel, group: t.titel, themeId: t.id, color: t.farbe || "#0891b2", href: `#/thema/${encodeURIComponent(t.id)}/quiz` });
+      if (n) list.push({ q: n, gruppe: t.id, label: t.titel, group: t.titel, themeId: t.id, color: t.farbe || "#0891b2", href: `#/thema/${encodeURIComponent(t.id)}/quiz` });
     })
   );
-  list.push(...rundumTestQuestions());
+  list.push(...rundumTestQuestions().map((e) => ({ ...e, gruppe: "rundum" })));
   questionIndexCache = list;
   return list;
 }
@@ -351,17 +466,17 @@ function allCards() {
   const list = [];
   wbModules.forEach((m) =>
     m.flashcards.forEach((c) =>
-      list.push({ front: c.front, back: c.back, label: m.title, color: m.color, href: `#/weiterbildung/modul/${m.id}/karten` })
+      list.push({ front: c.front, back: c.back, gruppe: `wb-${m.id}`, label: m.title, color: m.color, href: `#/weiterbildung/modul/${m.id}/karten` })
     )
   );
   themen.forEach((t) =>
     (t.lernkarten || []).forEach((k) =>
-      list.push({ front: esc(k.vorne), back: esc(k.hinten), label: t.titel, color: t.farbe || "#ea580c", href: `#/thema/${encodeURIComponent(t.id)}/lernkarten` })
+      list.push({ front: esc(k.vorne), back: esc(k.hinten), gruppe: t.id, label: t.titel, color: t.farbe || "#ea580c", href: `#/thema/${encodeURIComponent(t.id)}/lernkarten` })
     )
   );
-  ownCards().forEach((c) => list.push({ front: esc(c.front), back: esc(c.back), label: "Meine Karten", color: "#0d9488", href: "#/eigene" }));
+  ownCards().forEach((c) => list.push({ front: esc(c.front), back: esc(c.back), gruppe: "eigene", eigen: true, label: "Meine Karten", color: "#0d9488", href: "#/eigene" }));
   const starred = starredTerms();
-  glossaryEntries().filter((e) => starred.has(e.id)).forEach((e) => list.push({ ...termToCard(e), label: "Meine Begriffe" }));
+  glossaryEntries().filter((e) => starred.has(e.id)).forEach((e) => list.push({ ...termToCard(e), gruppe: e.gruppe, eigen: true, label: "Meine Begriffe" }));
   /* Rundum-Karten erst, wenn sie einmal gelernt wurden */
   rundumAllCards().filter((c) => srs[cardId(c)]).forEach((c) => list.push(c));
   return list;
@@ -379,12 +494,13 @@ function mistakeEntries() {
 }
 
 
-/* ---------- Wiederholung mit Abstand (Leitner-System, 5 Fächer) ----------
-   Jede Karte und jede Frage hat ein Fach (1–5) und ein Fälligkeitsdatum.
+/* ---------- Wiederholung mit Abstand (Leitner-System, 7 Fächer) ----------
+   Jede Karte und jede Frage hat ein Fach (1–7) und ein Fälligkeitsdatum.
    Gewusst = ein Fach weiter, längerer Abstand. Nicht gewusst = zurück in Fach 1. */
 
 const SRS_KEY = "lernapp-srs";
-const SRS_DAYS = [0, 2, 4, 8, 16, 35];
+const SRS_DAYS = [0, 2, 4, 8, 16, 35, 70, 140];
+const SRS_MAX_BOX = SRS_DAYS.length - 1;
 const NEW_CARDS_PER_DAY = 10;
 const NEW_QUESTIONS_PER_DAY = 5;
 let srs = loadJSON(SRS_KEY, {});
@@ -428,8 +544,10 @@ function nextBox(id, rating) {
   const box = (srs[id] && srs[id].box) || 0;
   if (rating === 1) return 1;
   if (rating === 2) return Math.max(1, box);
-  if (rating === 3) return Math.min(5, box + 1);
-  return Math.min(5, box + 2);
+  /* Die langen Abstände (ab Fach 6) gibt es nur für echte Wiederholungen am Fälligkeitstag,
+     nicht für mehrfaches Üben am selben Tag. */
+  const max = !srs[id] || isDueReview(id) ? SRS_MAX_BOX : Math.max(5, Math.min(box, SRS_MAX_BOX));
+  return Math.min(max, box + (rating === 3 ? 1 : 2));
 }
 
 function previewDays(id, rating) {
@@ -439,6 +557,7 @@ function previewDays(id, rating) {
 }
 
 function srsRate(id, rating, overrideDays = null) {
+  noteRated(id, isDueReview(id));
   const e = srs[id] || {};
   const box = nextBox(id, rating);
   const days = overrideDays !== null ? overrideDays : previewDays(id, rating);
@@ -466,74 +585,620 @@ function introducedToday(prefix) {
   return Object.entries(srs).filter(([id, e]) => id.startsWith(prefix) && e.first === today).length;
 }
 
+/* ---------- Lernplan: Schwerpunkt, Grenzen, Aufholen, ausgesetzte Karten ----------
+   lernapp-plan        { neueKarten, neueFragen, schwerpunkt: [gruppen], seit, aufholMenge, aufholAuto, aufholSeit, aufholNein }
+   lernapp-ausgesetzt  { <kartenId>: { tag, vorne, quelle } }
+   lernapp-tagesstand  { tag, w: { <id>: 1 (war fällig) | 2 }, extra }, gilt nur für den Tag
+   Am Lernstand (lernapp-srs) ändert nichts davon etwas. */
+
+const PLAN_KEY = "lernapp-plan";
+const PAUSED_KEY = "lernapp-ausgesetzt";
+const DAY_KEY = "lernapp-tagesstand";
+const DUE_CARDS_PER_ROUND = 40;
+const DUE_QUESTIONS_PER_ROUND = 10;
+const CATCHUP_DEFAULT = 30;
+const CATCHUP_MORE = 10;
+const CATCHUP_PAUSE_DAYS = 4;
+
+function wholeNumber(value, min, max, fallback) {
+  const n = Math.round(Number(value));
+  return value === null || value === undefined || value === "" || !Number.isFinite(n) ? fallback : Math.min(max, Math.max(min, n));
+}
+
+function loadPlan() {
+  const raw = loadJSON(PLAN_KEY, {});
+  const p = isPlainObject(raw) ? raw : {};
+  const known = new Set(focusChoices().map((g) => g.key));
+  return {
+    neueKarten: wholeNumber(p.neueKarten, 0, 100, NEW_CARDS_PER_DAY),
+    neueFragen: wholeNumber(p.neueFragen, 0, 100, NEW_QUESTIONS_PER_DAY),
+    schwerpunkt: (Array.isArray(p.schwerpunkt) ? p.schwerpunkt : []).filter((k) => known.has(k)),
+    seit: isDay(p.seit) ? p.seit : "",
+    aufholMenge: wholeNumber(p.aufholMenge, 5, 200, CATCHUP_DEFAULT),
+    aufholAuto: p.aufholAuto !== false,
+    aufholSeit: isDay(p.aufholSeit) ? p.aufholSeit : "",
+    aufholNein: isDay(p.aufholNein) ? p.aufholNein : ""
+  };
+}
+
+function savePlan(patch) {
+  saveJSON(PLAN_KEY, { ...loadPlan(), ...patch });
+}
+
+function loadPaused() {
+  const p = loadJSON(PAUSED_KEY, {});
+  return isPlainObject(p) ? p : {};
+}
+
+function setPaused(card, on) {
+  const list = loadPaused();
+  const id = cardId(card);
+  if (on) list[id] = { tag: todayStr(), vorne: card.front, quelle: card.label || "" };
+  else delete list[id];
+  saveJSON(PAUSED_KEY, list);
+  updateAppBadgeSoon();
+}
+
+function loadDay() {
+  const d = loadJSON(DAY_KEY, {});
+  return isPlainObject(d) && d.tag === todayStr() && isPlainObject(d.w)
+    ? { tag: d.tag, w: d.w, extra: Number(d.extra) || 0 }
+    : { tag: todayStr(), w: {}, extra: 0 };
+}
+
+function noteRated(id, wasDue) {
+  const d = loadDay();
+  d.w[id] = wasDue || d.w[id] === 1 ? 1 : 2;
+  saveJSON(DAY_KEY, d);
+}
+
+/* Alles, was sich als Schwerpunkt wählen lässt. Die Schlüssel stehen als `gruppe` an Karten und Fragen. */
+function focusChoices() {
+  return [
+    ...wbModules.map((m) => ({ key: `wb-${m.id}`, label: `${m.id} · ${m.topic}`, name: m.topic, art: WEITERBILDUNG.titel })),
+    ...themen.map((t) => ({ key: t.id, label: esc(t.titel), name: t.titel, art: "Themen" })),
+    { key: "rundum", label: "Master-Test", name: "Master-Test", art: "Weiteres" },
+    { key: "eigene", label: "Meine Karten", name: "Meine Karten", art: "Weiteres" }
+  ];
+}
+
+function focusName(keys) {
+  const names = focusChoices().filter((g) => keys.includes(g.key)).map((g) => stripTags(g.name));
+  return names.length > 2 ? `${names.slice(0, 2).join(", ")} und ${names.length - 2} weitere` : names.join(" und ");
+}
+
+/* ---------- Gleiche Vorderseite ----------
+   Von Karten mit gleicher Vorderseite wird immer nur eine als neu angeboten.
+   Sagt die Rückseite (fast) dasselbe, reicht eine Karte. Sagt sie etwas anderes
+   (z. B. Bounce Rate bei Websites und bei E-Mails), kommt die zweite später dran,
+   sobald die erste in Fach 3 ist. Eigene und gemerkte Karten gehen nie verloren. */
+
+const TWIN_SIMILAR = 0.55;
+const TWIN_BOX = 3;
+const frontKeys = new Map();
+const backWords = new Map();
+
+function frontKey(card) {
+  let key = frontKeys.get(card.front);
+  if (key === undefined) {
+    key = foldText(card.front).trim() || String(card.front);
+    frontKeys.set(card.front, key);
+  }
+  return key;
+}
+
+function wordsOfBack(card) {
+  let words = backWords.get(card.back);
+  if (!words) {
+    words = new Set(foldText(card.back).replace(/[^a-z0-9]+/g, " ").split(" ").filter((w) => w.length > 3).map((w) => w.slice(0, 7)));
+    backWords.set(card.back, words);
+  }
+  return words;
+}
+
+function sameMeaning(a, b) {
+  if (a.back === b.back) return true;
+  const x = wordsOfBack(a);
+  const y = wordsOfBack(b);
+  const min = Math.min(x.size, y.size);
+  if (min < 3) return false;
+  return [...x].filter((w) => y.has(w)).length / min >= TWIN_SIMILAR;
+}
+
+/* Neue Karten: jetzt anbieten (now), später (later), gleichbedeutend mit einer anderen (same). */
+function newCardPool(cards, inScope, paused) {
+  const groups = new Map();
+  cards.forEach((c) => {
+    const key = frontKey(c);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(c);
+  });
+  const pool = { now: [], later: [], same: [], chain: 0 };
+  groups.forEach((list) => {
+    const known = list.filter((c) => srs[cardId(c)] || paused[cardId(c)]);
+    const fresh = list.filter((c) => inScope(c) && !srs[cardId(c)] && !paused[cardId(c)]).sort((a, b) => !!b.eigen - !!a.eigen);
+    const kept = [];
+    const before = pool.later.length;
+    fresh.forEach((c) => {
+      if (!c.eigen && [...known, ...kept].some((k) => sameMeaning(c, k))) return pool.same.push(c);
+      const waiting = !c.eigen && known.some((k) => srs[cardId(k)] && !paused[cardId(k)] && srs[cardId(k)].box < TWIN_BOX);
+      (kept.length || waiting ? pool.later : pool.now).push(c);
+      return kept.push(c);
+    });
+    /* So viele Karten derselben Vorderseite müssen nacheinander warten. */
+    pool.chain = Math.max(pool.chain, pool.later.length - before);
+  });
+  return pool;
+}
+
+function uniqueBy(list, idOf) {
+  const seen = new Set();
+  return list.filter((x) => {
+    const id = idOf(x);
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+}
+
 /* ---------- „Heute dran“: die tägliche Lernrunde ---------- */
 
-function pickNew(list, idOf, limit) {
+function pickNew(list, idOf, limit, allowed) {
   if (limit <= 0) return [];
   const groups = new Map();
   list.forEach((item) => {
     const g = groups.get(item.label) || { seen: 0, total: 0, fresh: [] };
     g.total += 1;
     if (srs[idOf(item)]) g.seen += 1;
-    else g.fresh.push(item);
+    else if (allowed(item)) g.fresh.push(item);
     groups.set(item.label, g);
   });
   const ordered = [...groups.values()].filter((g) => g.fresh.length).sort((a, b) => a.seen / a.total - b.seen / b.total);
   const picked = [];
-  let round = 0;
-  while (picked.length < limit && ordered.some((g) => g.fresh.length > round)) {
-    ordered.slice(0, 4).forEach((g) => {
-      if (picked.length < limit && g.fresh[round]) picked.push(g.fresh[round]);
-    });
-    round += 1;
-    if (round > 50) break;
+  /* Reihum aus den vier am wenigsten gelernten Gruppen. Sind die leer, rücken andere nach. */
+  while (picked.length < limit && ordered.some((g) => g.fresh.length)) {
+    ordered
+      .filter((g) => g.fresh.length)
+      .slice(0, 4)
+      .forEach((g) => {
+        if (picked.length < limit) picked.push(g.fresh.shift());
+      });
   }
   return picked;
 }
 
+function daysBetween(from, to) {
+  return Math.round((new Date(`${to}T12:00:00`) - new Date(`${from}T12:00:00`)) / 86400000);
+}
+
+/* Läuft der Aufhol-Modus? Startet nach einer Pause mit Rückstau von selbst und endet,
+   sobald alles Fällige eines Tages wieder in eine Tagesmenge passt. */
+function catchUpRunning(plan, startOfDay) {
+  if (plan.aufholSeit) {
+    if (startOfDay > plan.aufholMenge) return true;
+    savePlan({ aufholSeit: "" });
+    return false;
+  }
+  if (!plan.aufholAuto || startOfDay <= plan.aufholMenge) return false;
+  const last = Object.keys(loadJSON(ACTIVITY_KEY, {})).filter((d) => isDay(d) && d <= todayStr()).sort().pop();
+  if (!last || daysBetween(last, todayStr()) < CATCHUP_PAUSE_DAYS || plan.aufholNein > last) return false;
+  savePlan({ aufholSeit: todayStr() });
+  return true;
+}
+
 function buildTodaySession() {
   ensureSrsMigrated();
-  const cards = allCards();
-  const dueCards = shuffle(cards.filter((c) => isDueReview(cardId(c)))).slice(0, 40);
-  const newCards = pickNew(cards, cardId, NEW_CARDS_PER_DAY - introducedToday("c"));
+  const plan = loadPlan();
+  const paused = loadPaused();
+  const day = loadDay();
+  const today = todayStr();
+  const qId = (e) => questionId(e.q);
+  const inScope = (x) => !plan.schwerpunkt.length || plan.schwerpunkt.includes(x.gruppe);
 
-  const seen = new Set();
-  const take = (entry) => {
-    const id = questionId(entry.q);
-    if (seen.has(id)) return false;
-    seen.add(id);
+  const everyCard = uniqueBy(allCards(), cardId);
+  const cards = everyCard.filter((c) => !paused[cardId(c)]);
+  const closed = uniqueBy(allQuestions().filter((e) => e.q.type !== "open"), qId);
+
+  /* Nie zwei Karten mit gleicher Vorderseite in einer Runde oder am selben Tag. */
+  const ratedFronts = new Set(everyCard.filter((c) => day.w[cardId(c)]).map(frontKey));
+  const usedFronts = new Set();
+  const takeFront = (c) => {
+    const key = frontKey(c);
+    if (usedFronts.has(key) || (ratedFronts.has(key) && !day.w[cardId(c)])) return false;
+    usedFronts.add(key);
     return true;
   };
-  const closed = allQuestions().filter((e) => e.q.type !== "open");
-  const mistakeQs = mistakeEntries().filter((e) => e.q.type !== "open" && take(e)).slice(0, 5);
-  const dueQs = shuffle(closed.filter((e) => isDueReview(questionId(e.q)) && take(e))).slice(0, 10);
-  const newQs = pickNew(closed.filter((e) => !seen.has(questionId(e.q))), (e) => questionId(e.q), NEW_QUESTIONS_PER_DAY - introducedToday("q"));
 
-  const questions = shuffle([...mistakeQs, ...dueQs, ...newQs]);
+  const dueCardsAll = cards.filter((c) => isDueReview(cardId(c)));
+  /* Fehlerfragen, die heute schon richtig waren, kommen erst morgen wieder. */
+  const openMistakes = closed.filter((e) => mistakes.includes(qId(e)));
+  const blocked = new Set(openMistakes.map(qId).filter(mistakeRightToday));
+  const dueQuestionsAll = closed.filter((e) => isDueReview(qId(e)) && !blocked.has(qId(e)));
+  const dueTotal = dueCardsAll.length + dueQuestionsAll.length;
+
+  const stillDue = new Set([...dueCardsAll.map(cardId), ...dueQuestionsAll.map(qId)]);
+  const doneToday = Object.keys(day.w).filter((id) => day.w[id] === 1 && !stillDue.has(id)).length;
+  const catchUp = catchUpRunning(plan, dueTotal + doneToday);
+
+  let dueCards;
+  let newCards = [];
+  let questions;
+  let held = 0;
+
+  if (catchUp) {
+    /* Tage überfällig plus Zuschläge für Fehler, wacklige Karten, Eigenes und den Schwerpunkt. */
+    const score = (x, id) =>
+      daysBetween(srs[id].due, today) + (mistakes.includes(id) ? 14 : 0) + (srs[id].box <= 2 ? 7 : 0) + (x.eigen || (plan.schwerpunkt.length && inScope(x)) ? 7 : 0);
+    /* Heute schon Angefangenes („Nochmal“) zuerst, es gehört zur Menge von heute. */
+    const queue = [
+      ...dueCardsAll.map((c) => ({ c, id: cardId(c), score: score(c, cardId(c)) })),
+      ...dueQuestionsAll.map((e) => ({ e, id: qId(e), score: score(e, qId(e)) }))
+    ].sort((a, b) => !!day.w[b.id] - !!day.w[a.id] || b.score - a.score);
+    const room = Math.max(0, plan.aufholMenge + day.extra - doneToday);
+    const picked = [];
+    queue.forEach((x) => {
+      if (x.c && !takeFront(x.c)) held += 1;
+      else if (picked.length < room || day.w[x.id] === 1) picked.push(x);
+    });
+    dueCards = picked.filter((x) => x.c).map((x) => x.c);
+    questions = picked.filter((x) => x.e).map((x) => x.e);
+  } else {
+    const byDue = (idOf) => (a, b) => srs[idOf(a)].due.localeCompare(srs[idOf(b)].due);
+    const open = shuffle(dueCardsAll).sort(byDue(cardId)).filter(takeFront);
+    held = dueCardsAll.length - open.length;
+    dueCards = shuffle(open.slice(0, DUE_CARDS_PER_ROUND));
+    const mistakeQs = openMistakes.filter((e) => !blocked.has(qId(e))).slice(0, 5);
+    const mistakeIds = new Set(mistakeQs.map(qId));
+    const dueQs = shuffle(dueQuestionsAll.filter((e) => !mistakeIds.has(qId(e))))
+      .sort(byDue(qId))
+      .slice(0, DUE_QUESTIONS_PER_ROUND);
+    const pool = newCardPool(everyCard, inScope, paused);
+    const ready = new Set(pool.now.filter((c) => !usedFronts.has(frontKey(c)) && !ratedFronts.has(frontKey(c))).map(cardId));
+    newCards = pickNew(cards.filter(inScope), cardId, plan.neueKarten - introducedToday("c"), (c) => ready.has(cardId(c)));
+    const newQs = pickNew(
+      closed.filter((e) => inScope(e) && !mistakeIds.has(qId(e)) && !blocked.has(qId(e))),
+      qId,
+      plan.neueFragen - introducedToday("q"),
+      () => true
+    );
+    questions = shuffle([...mistakeQs, ...dueQs, ...newQs]);
+  }
+
   const cardList = [...dueCards, ...newCards];
-  const minutes = Math.max(1, Math.round(cardList.length * 0.3 + questions.length * 0.6));
-  return { cards: cardList, questions, minutes };
+  const picked = new Set([...cardList.map(cardId), ...questions.map(qId)]);
+  return {
+    cards: cardList,
+    questions,
+    minutes: Math.max(1, Math.round(cardList.length * 0.3 + questions.length * 0.6)),
+    plan,
+    catchUp: catchUp ? { menge: plan.aufholMenge + day.extra, fertig: doneToday } : null,
+    dueTotal,
+    rest: [...stillDue].filter((id) => !picked.has(id)).length,
+    held
+  };
+}
+
+/* ---------- Hochrechnung ---------- */
+
+function planForecast(plan) {
+  ensureSrsMigrated();
+  const inScope = (x) => !plan.schwerpunkt.length || plan.schwerpunkt.includes(x.gruppe);
+  const pool = newCardPool(uniqueBy(allCards(), cardId), inScope, loadPaused());
+  const questions = uniqueBy(allQuestions().filter((e) => e.q.type !== "open" && inScope(e)), (e) => questionId(e.q)).filter((e) => !srs[questionId(e.q)]).length;
+  const days = (n, perDay, prefix) => {
+    if (!n) return 0;
+    if (!perDay) return Infinity;
+    const room = Math.max(0, perDay - introducedToday(prefix));
+    return 1 + Math.ceil(Math.max(0, n - room) / perDay);
+  };
+  const cards = pool.now.length + pool.later.length;
+  /* Bis eine Karte in Fach 3 ist und die nächste mit gleicher Vorderseite kommt, vergehen etwa 7 Tage. */
+  const cardDays = Math.max(days(cards, plan.neueKarten, "c"), days(pool.now.length, plan.neueKarten, "c") + 7 * pool.chain);
+  const questionDays = days(questions, plan.neueFragen, "q");
+  return { cards, later: pool.later.length, same: pool.same.length, questions, cardDays, questionDays, days: Math.max(cardDays, questionDays) };
+}
+
+/* Anteil der Tage, an denen in den letzten 14 Tagen gelernt wurde. null = zu wenig Daten. */
+function learningPace() {
+  const act = loadJSON(ACTIVITY_KEY, {});
+  const first = Object.keys(act).filter(isDay).sort()[0];
+  if (!first) return null;
+  const span = Math.min(14, daysBetween(first, todayStr()));
+  if (span < 4) return null;
+  let n = 0;
+  for (let i = 1; i <= span; i += 1) if (act[addDays(-i)]) n += 1;
+  return n / span;
+}
+
+function forecastText(plan) {
+  const f = planForecast(plan);
+  const focus = plan.schwerpunkt.length > 0;
+  if (!f.cards && !f.questions) {
+    return focus
+      ? "<strong>Schwerpunkt fertig:</strong> Hier gibt es nichts Neues mehr. Wiederholungen laufen weiter. Wähle einen neuen Schwerpunkt oder „Alles“."
+      : "<strong>Alles einmal angesehen.</strong> Es gibt keine neuen Inhalte mehr, nur noch Wiederholungen.";
+  }
+  const part = (n, d, label) => (n ? (d === Infinity ? `${label}: bei 0 pro Tag kommen keine neuen` : `${label}: ${plural(d, "Tag", "Tage")}`) : "");
+  const parts = [part(f.cards, f.cardDays, "Karten"), part(f.questions, f.questionDays, "Fragen")].filter(Boolean).join(" · ");
+  const pace = learningPace();
+  let main = "Mit einer Grenze von 0 wird das nicht fertig.";
+  if (f.days !== Infinity) {
+    const end = new Date();
+    end.setDate(end.getDate() + f.days - 1);
+    main = `Wenn du jeden Tag lernst, hast du alles bis <strong>${end.toLocaleDateString("de-DE")}</strong> einmal gesehen (${plural(f.days, "Tag", "Tage")}).`;
+    if (pace !== null && pace > 0 && pace < 0.95) main += ` In deinem Rhythmus der letzten zwei Wochen dauert es eher <strong>${Math.round(f.days / pace)} Tage</strong>.`;
+    else if (pace === 0) main += " In den letzten zwei Wochen war Pause, dein Rhythmus zeigt sich erst wieder.";
+  }
+  const extra = [
+    "Danach brauchen die letzten noch etwa zwei Wochen Wiederholungen, bis sie sitzen. Fällige Wiederholungen aus allen Themen kommen täglich dazu.",
+    f.later
+      ? `${plural(f.later, "Karte teilt", "Karten teilen")} die Vorderseite mit einer anderen, ${f.later === 1 ? "hat aber eine andere Rückseite und kommt" : "haben aber eine andere Rückseite und kommen"} erst später dran. Das ist eingerechnet.`
+      : "",
+    f.same ? `${plural(f.same, "Karte", "Karten")} mit gleicher Vorderseite und gleichem Inhalt ${f.same === 1 ? "wird" : "werden"} nicht extra als neu angeboten. In den Modulen bleiben alle sichtbar.` : "",
+    plan.aufholSeit ? "Solange du aufholst, kommt nichts Neues dazu. Die Rechnung beginnt erst danach." : ""
+  ];
+  return `${focus ? "Dieser Schwerpunkt" : "Alle Module und Themen"}: noch ${plural(f.cards, "neue Karte", "neue Karten")} und ${plural(f.questions, "neue Frage", "neue Fragen")}. ${parts}.<br />${main}<small>${extra.filter(Boolean).join(" ")}</small>`;
+}
+
+/* Wie viele Tage der Rückstau noch dauert, wenn man jeden Tag die Menge schafft und alles mit „Gut“ bewertet. */
+function catchUpDays(s) {
+  const paused = loadPaused();
+  const ids = new Set([
+    ...allCards().map(cardId).filter((id) => !paused[id]),
+    ...allQuestions().filter((e) => e.q.type !== "open").map((e) => questionId(e.q))
+  ]);
+  const list = [...ids].filter((id) => srs[id]).map((id) => ({ at: daysBetween(todayStr(), srs[id].due), box: srs[id].box || 1 }));
+  for (let d = 0; d < 180; d += 1) {
+    const due = list.filter((x) => x.at <= d).sort((a, b) => a.at - b.at);
+    if (d && due.length <= s.plan.aufholMenge) return d;
+    const room = d ? s.plan.aufholMenge : Math.max(0, s.catchUp.menge - s.catchUp.fertig);
+    due.slice(0, room).forEach((x) => {
+      x.box = Math.min(SRS_MAX_BOX, x.box + 1);
+      x.at = d + SRS_DAYS[x.box];
+    });
+  }
+  return null;
+}
+
+function focusDone(plan) {
+  if (!plan.schwerpunkt.length) return false;
+  const f = planForecast(plan);
+  return !f.cards && !f.questions;
+}
+
+/* Hinweise auf „Heute dran“: Aufholen, Rest, fertiger Schwerpunkt. */
+function todayNotes(s) {
+  const notes = [];
+  const btn = (action, label, cls = "btn-soft") => `<button class="btn ${cls}" type="button" data-plan-action="${action}">${label}</button>`;
+  if (s.catchUp) {
+    const days = catchUpDays(s);
+    const round = s.cards.length + s.questions.length;
+    const today = round ? `Heute ${s.catchUp.fertig ? "noch " : ""}${round === 1 ? "genügt eine" : `reichen ${round}`}, die ältesten und wichtigsten zuerst.` : "Deine Menge für heute ist geschafft.";
+    const rest = s.rest ? `${s.rest === 1 ? "1 weitere bleibt fällig und wartet" : `${s.rest} weitere bleiben fällig und warten`} hier.` : "";
+    notes.push(`
+      <div class="plan-note">
+        <strong>Schön, dass du wieder da bist.</strong>
+        <p>${s.dueTotal === 1 ? "1 Wiederholung ist" : `${s.dueTotal} Wiederholungen sind`} fällig. Das musst du nicht an einem Tag schaffen. ${today} ${rest} Neues kommt erst danach wieder.</p>
+        <small>${
+          days === null
+            ? `Mit ${s.plan.aufholMenge} pro Tag wird der Rückstau kaum kleiner, weil ständig etwas fällig wird. Eine größere Menge hilft.`
+            : `Mit ${s.plan.aufholMenge} pro Tag bist du in etwa ${plural(days, "Tag", "Tagen")} wieder im Takt, wenn du täglich lernst und das meiste weißt.`
+        }</small>
+        <div class="plan-note-actions">${s.rest > s.held ? btn("mehr", `Heute ${CATCHUP_MORE} mehr`) : ""}${btn("normal", "Aufholen beenden", "btn-ghost")}</div>
+      </div>`);
+    return notes.join("");
+  }
+  if (s.dueTotal > s.plan.aufholMenge * 1.5) {
+    notes.push(`
+      <div class="plan-note">
+        <strong>${s.dueTotal} Wiederholungen sind fällig.</strong>
+        <p>Zu viel auf einmal? Im Aufhol-Modus sind es ${s.plan.aufholMenge} pro Tag, ohne neue Karten.</p>
+        <div class="plan-note-actions">${btn("aufholen", "Lieber in Ruhe aufholen")}</div>
+      </div>`);
+  } else if (s.rest > s.held) {
+    notes.push(`<p class="hint plan-hint">Nach dieser Runde ${s.rest === 1 ? "ist noch 1 Wiederholung" : `sind noch ${s.rest} Wiederholungen`} fällig. Öffne „Heute dran“ dafür einfach noch einmal.</p>`);
+  } else if (s.held) {
+    notes.push(`<p class="hint plan-hint">${s.held === 1 ? "1 fällige Karte hat dieselbe Vorderseite wie eine andere von heute und kommt" : `${s.held} fällige Karten haben dieselbe Vorderseite wie andere von heute und kommen`} an einem anderen Tag.</p>`);
+  }
+  if (focusDone(s.plan)) {
+    notes.push(`
+      <div class="plan-note">
+        <strong>Schwerpunkt fertig: ${esc(focusName(s.plan.schwerpunkt))}</strong>
+        <p>Alles einmal gelernt, stark! Deshalb kommt gerade nichts Neues. Die Wiederholungen laufen weiter.</p>
+        <div class="plan-note-actions"><a class="btn btn-soft" href="#/plan">Neuen Schwerpunkt wählen</a>${btn("alles", "Neues aus allem", "btn-ghost")}</div>
+      </div>`);
+  }
+  return notes.join("");
+}
+
+function planAction(action) {
+  if (action === "normal") savePlan({ aufholSeit: "", aufholNein: todayStr() });
+  else if (action === "aufholen") savePlan({ aufholSeit: todayStr(), aufholNein: "" });
+  else if (action === "alles") savePlan({ schwerpunkt: [], seit: "" });
+  else if (action === "mehr") {
+    const d = loadDay();
+    d.extra += CATCHUP_MORE;
+    saveJSON(DAY_KEY, d);
+  } else return;
+  updateAppBadgeSoon();
+  render();
 }
 
 function todayCta() {
   const s = buildTodaySession();
-  const total = s.cards.length + s.questions.length;
-  if (!total) {
+  if (!s.cards.length && !s.questions.length) {
+    const [title, text, href] = s.catchUp
+      ? ["Für heute genug aufgeholt", s.rest === 1 ? "1 Wiederholung wartet noch, morgen geht es weiter." : `${s.rest} Wiederholungen warten noch, morgen geht es weiter.`, "#/heute"]
+      : focusDone(s.plan)
+        ? ["Schwerpunkt geschafft", "Wähle einen neuen, dann kommt wieder Neues.", "#/plan"]
+        : ["Für heute alles erledigt", s.rest ? `${s.rest} fällige Karten mit gleicher Vorderseite kommen an einem anderen Tag.` : "Morgen warten neue Wiederholungen auf dich.", "#/statistik"];
     return `
-      <a class="today-cta is-done" href="#/statistik">
+      <a class="today-cta is-done" href="${href}">
         <span class="today-icon">${icon("check")}</span>
-        <span class="quick-body"><strong>Für heute alles erledigt</strong><small>Morgen warten neue Wiederholungen auf dich.</small></span>
+        <span class="quick-body"><strong>${title}</strong><small>${text}</small></span>
       </a>`;
   }
   return `
     <a class="today-cta" href="#/heute">
       <span class="today-icon">${icon("play")}</span>
       <span class="quick-body">
-        <strong>Heute dran</strong>
-        <small>${plural(s.cards.length, "Karte", "Karten")} · ${plural(s.questions.length, "Frage", "Fragen")} · ca. ${s.minutes} Min.</small>
+        <strong>${s.catchUp ? "Heute aufholen" : "Heute dran"}</strong>
+        <small>${plural(s.cards.length, "Karte", "Karten")} · ${plural(s.questions.length, "Frage", "Fragen")} · ca. ${s.minutes} Min.${s.catchUp && s.rest ? ` · ${s.rest} weitere warten` : ""}</small>
       </span>
       <span class="today-go">Los ${icon("arrowRight")}</span>
     </a>`;
+}
+
+/* Eine Zeile zum Lernplan für Startseite und „Lernen“. */
+function planStrip() {
+  const plan = loadPlan();
+  const focus = plan.schwerpunkt.length;
+  let text = `${plural(plan.neueKarten, "neue Karte", "neue Karten")} und ${plural(plan.neueFragen, "neue Frage", "neue Fragen")} pro Tag`;
+  if (plan.aufholSeit) text = "Du holst gerade auf, deshalb nichts Neues";
+  else if (focus) {
+    const f = planForecast(plan);
+    if (!f.cards && !f.questions) text = "Fertig gelernt. Zeit für einen neuen?";
+    else text = f.days === Infinity ? "Grenze steht auf 0" : `Noch ${plural(f.days, "Tag", "Tage")}, wenn du täglich lernst`;
+  }
+  return `
+    <a class="quick" href="#/plan" style="--c:#4f46e5;">
+      <span class="quick-icon">${icon("chart")}</span>
+      <span class="quick-body"><small>${text}</small><strong>${focus ? `Schwerpunkt: ${esc(focusName(plan.schwerpunkt))}` : "Schwerpunkt wählen"}</strong></span>
+      <span class="tile-arrow">${icon("arrowRight")}</span>
+    </a>`;
+}
+
+function viewPlan() {
+  const s = buildTodaySession();
+  const plan = loadPlan();
+  const groups = new Map();
+  focusChoices().forEach((g) => groups.set(g.art, [...(groups.get(g.art) || []), g]));
+  const stepper = (key, label, min, max, step) => `
+    <div class="plan-step">
+      <label for="plan-${key}">${label}</label>
+      <span class="plan-stepper">
+        <button class="icon-btn" type="button" data-step-by="-${step}" data-step-for="${key}" aria-label="${label}: weniger">${icon("minus")}</button>
+        <input id="plan-${key}" type="number" inputmode="numeric" min="${min}" max="${max}" value="${plan[key]}" data-plan-num="${key}" />
+        <button class="icon-btn" type="button" data-step-by="${step}" data-step-for="${key}" aria-label="${label}: mehr">${icon("plus")}</button>
+      </span>
+    </div>`;
+  const pausedCount = Object.keys(loadPaused()).length;
+  const chip = (attr, label, on) => `<button class="chip ${on ? "is-active" : ""}" type="button" ${attr} aria-pressed="${on}">${label}</button>`;
+  return {
+    title: "Lernplan",
+    back: "#/",
+    crumbs: [{ label: "Start", href: "#/" }, { label: "Lernplan" }],
+    html: `
+      ${pageHead({ eyebrow: "Dein Lernplan", title: "Schwerpunkt &amp; Tempo", text: "Neues kommt nur aus deinem Schwerpunkt. Fällige Wiederholungen kommen weiter aus allem.", color: "#4f46e5" })}
+      <div class="plan" style="--c:#4f46e5;">
+        <article class="card plan-forecast" data-plan-forecast aria-live="polite">${forecastText(plan)}</article>
+        <section class="card">
+          <h2>Schwerpunkt</h2>
+          <p class="hint">${plan.seit && plan.schwerpunkt.length ? `Seit ${new Date(`${plan.seit}T12:00:00`).toLocaleDateString("de-DE")}. ` : ""}Wähle eins oder mehrere, zum Beispiel für diese Woche. Ohne Auswahl kommt Neues aus allem.</p>
+          <div class="plan-chips">${chip("data-focus-all", "Alles", !plan.schwerpunkt.length)}</div>
+          ${[...groups]
+            .map(([art, list]) => `<fieldset class="plan-group"><legend>${esc(art)}</legend><div class="plan-chips">${list.map((g) => chip(`data-focus-key="${esc(g.key)}"`, g.label, plan.schwerpunkt.includes(g.key))).join("")}</div></fieldset>`)
+            .join("")}
+        </section>
+        <section class="card">
+          <h2>Neues pro Tag</h2>
+          ${stepper("neueKarten", "Neue Karten", 0, 100, 5)}
+          ${stepper("neueFragen", "Neue Fragen", 0, 100, 5)}
+          <p class="hint">Üblich sind ${NEW_CARDS_PER_DAY} Karten und ${NEW_QUESTIONS_PER_DAY} Fragen. 0 heißt: nur wiederholen.</p>
+        </section>
+        <section class="card">
+          <h2>Aufholen nach einer Pause</h2>
+          <p class="plan-text">Hat sich viel angesammelt, bekommst du jeden Tag nur eine machbare Menge, die ältesten und wichtigsten zuerst, und vorübergehend nichts Neues. Der Rest bleibt sichtbar fällig, nichts wird verschoben.</p>
+          ${stepper("aufholMenge", "Menge pro Tag", 5, 200, 5)}
+          <label class="plan-check"><input type="checkbox" data-plan-auto ${plan.aufholAuto ? "checked" : ""} /> <span>Nach mindestens ${CATCHUP_PAUSE_DAYS - 1} freien Tagen von selbst einschalten</span></label>
+          <p class="hint">${
+            s.catchUp
+              ? `Läuft gerade. Noch fällig: ${s.dueTotal}. Heute geschafft: ${s.catchUp.fertig} von ${s.catchUp.menge}.`
+              : `Gerade aus. Fällig: ${s.dueTotal}.`
+          }</p>
+          ${s.catchUp ? `<button class="btn btn-soft" type="button" data-plan-action="normal">Aufholen beenden</button>` : s.dueTotal > plan.aufholMenge ? `<button class="btn btn-soft" type="button" data-plan-action="aufholen">Jetzt in Ruhe aufholen</button>` : ""}
+        </section>
+        <a class="quick" href="#/ausgesetzt" style="--c:#475569;"><span class="quick-icon">${icon("stop")}</span><span class="quick-body"><small>Ausgesetzte Karten</small><strong>${pausedCount ? `${plural(pausedCount, "Karte", "Karten")} zum Zurückholen` : "Keine"}</strong></span><span class="tile-arrow">${icon("arrowRight")}</span></a>
+      </div>`,
+    mount(root) {
+      const box = root.querySelector(".plan");
+      const refresh = () => {
+        box.querySelector("[data-plan-forecast]").innerHTML = forecastText(loadPlan());
+        updateAppBadgeSoon();
+      };
+      const store = (input) => {
+        const value = wholeNumber(input.value, Number(input.min), Number(input.max), null);
+        if (value === null) return;
+        savePlan({ [input.dataset.planNum]: value });
+        refresh();
+      };
+      box.addEventListener("click", (event) => {
+        const btn = event.target.closest("button");
+        if (!btn) return;
+        if (btn.dataset.stepFor) {
+          const input = box.querySelector(`[data-plan-num="${btn.dataset.stepFor}"]`);
+          input.value = Math.min(Number(input.max), Math.max(Number(input.min), (Number(input.value) || 0) + Number(btn.dataset.stepBy)));
+          store(input);
+        } else if (btn.dataset.focusKey || btn.dataset.focusAll !== undefined) {
+          const now = loadPlan();
+          const key = btn.dataset.focusKey;
+          const list = !key ? [] : now.schwerpunkt.includes(key) ? now.schwerpunkt.filter((k) => k !== key) : [...now.schwerpunkt, key];
+          savePlan({ schwerpunkt: list, seit: !list.length ? "" : now.schwerpunkt.length && now.seit ? now.seit : todayStr() });
+          box.querySelectorAll("[data-focus-key], [data-focus-all]").forEach((b) => {
+            const on = b.dataset.focusKey ? list.includes(b.dataset.focusKey) : !list.length;
+            b.classList.toggle("is-active", on);
+            b.setAttribute("aria-pressed", String(on));
+          });
+          refresh();
+        }
+      });
+      box.addEventListener("input", (event) => {
+        if (event.target.dataset.planNum) store(event.target);
+      });
+      box.addEventListener("change", (event) => {
+        if (event.target.dataset.planNum) event.target.value = loadPlan()[event.target.dataset.planNum];
+        if (event.target.dataset.planAuto !== undefined) savePlan({ aufholAuto: event.target.checked });
+      });
+    }
+  };
+}
+
+function viewPaused() {
+  const list = Object.entries(loadPaused())
+    .map(([id, e]) => ({ id, ...(isPlainObject(e) ? e : {}) }))
+    .sort((a, b) => String(b.tag || "").localeCompare(String(a.tag || "")));
+  const sub = (e) => [decodeText(e.quelle), isDay(e.tag) ? `ausgesetzt am ${new Date(`${e.tag}T12:00:00`).toLocaleDateString("de-DE")}` : ""].filter(Boolean).join(" · ");
+  return {
+    title: "Ausgesetzte Karten",
+    back: "#/plan",
+    crumbs: [{ label: "Start", href: "#/" }, { label: "Lernplan", href: "#/plan" }, { label: "Ausgesetzt" }],
+    html: `
+      ${pageHead({ eyebrow: "Lernplan", title: "Ausgesetzte Karten", text: "Diese Karten kommen nicht mehr zum Lernen dran. Ihr Lernstand bleibt erhalten.", color: "#475569" })}
+      ${
+        list.length
+          ? `<div class="card own-list paused-list"><ul>${list
+              .map((e) => `<li><span><strong>${esc(decodeText(e.vorne) || "Karte")}</strong><small>${esc(sub(e))}</small></span><button class="btn btn-soft" type="button" data-unpause="${esc(e.id)}">Zurückholen</button></li>`)
+              .join("")}</ul></div>`
+          : `<div class="empty small">Keine Karte ausgesetzt. Beim Lernen findest du unter jeder Karte „Karte aussetzen“.</div>`
+      }`,
+    mount(root) {
+      root.querySelectorAll("[data-unpause]").forEach((btn) =>
+        btn.addEventListener("click", () => {
+          const now = loadPaused();
+          delete now[btn.dataset.unpause];
+          saveJSON(PAUSED_KEY, now);
+          updateAppBadgeSoon();
+          render();
+          toast("Karte ist wieder dabei");
+        })
+      );
+    }
+  };
+}
+
+/* HTML-Text einer Karte zu reinem Text (ohne etwas auszuführen). */
+function decodeText(html) {
+  return new DOMParser().parseFromString(String(html || ""), "text/html").body.textContent.trim();
 }
 
 function viewToday() {
@@ -546,15 +1211,19 @@ function viewToday() {
       ${pageHead({
         eyebrow: "Tägliche Lernrunde",
         title: "Heute dran",
-        text: `Fällige Wiederholungen, ein paar neue Inhalte und deine Fehler, gemischt aus allen Themen. Ca. ${s.minutes} Minuten.`,
+        text: s.catchUp
+          ? `Nur Wiederholungen, in machbarer Menge. Ca. ${s.minutes} Minuten.`
+          : `Fällige Wiederholungen aus allem und deine Fehler, dazu Neues ${s.plan.schwerpunkt.length ? `aus ${esc(focusName(s.plan.schwerpunkt))}` : "aus allen Themen"}. Ca. ${s.minutes} Minuten.`,
         color: "#2563eb"
       })}
+      ${todayNotes(s)}
       <nav class="tabs today-tabs" style="--c:#2563eb;">
         <button class="tab is-active" type="button" data-step="karten">${icon("cards")}<span>1 · Karten</span><small>${s.cards.length}</small></button>
         <button class="tab" type="button" data-step="fragen">${icon("quiz")}<span>2 · Fragen</span><small>${s.questions.length}</small></button>
       </nav>
       <section id="todayCards"></section>
-      <section id="todayQuestions" hidden></section>`,
+      <section id="todayQuestions" hidden></section>
+      <a class="term-link today-plan" href="#/plan">${icon("chart")} Schwerpunkt und Tempo ändern ${icon("arrowRight")}</a>`,
     mount(root) {
       const cardsEl = root.querySelector("#todayCards");
       const questionsEl = root.querySelector("#todayQuestions");
@@ -609,14 +1278,22 @@ function render() {
     else if (route[0] === "rundum") view = viewRundum(route[1], route[2]);
     else if (route[0] === "fehler") view = viewMistakes();
     else if (route[0] === "suche") view = viewSearch(route[1] || "");
-    else if (route[0] === "statistik") view = viewStats();
+    else if (route[0] === "statistik") view = viewStats(route[1]);
     else if (route[0] === "heute") view = viewToday();
+    else if (route[0] === "plan") view = viewPlan();
+    else if (route[0] === "ausgesetzt") view = viewPaused();
+    else if (route[0] === "lernen") view = viewLearn();
+    else if (route[0] === "anwenden") view = viewApply();
+    else if (route[0] === "nachschlagen") view = viewLookup();
     else if (route[0] === "neuigkeiten") view = viewNews();
     else if (route[0] === "eigene") view = viewOwn();
     else if (route[0] === "fokus") view = viewFocus();
     else if (route[0] === "vortest") view = viewPretest(route[1], route[2]);
     else if (route[0] === "begriffe") view = viewGlossary(route[1] || "alle", route[2] || "");
-    else view = viewNotFound();
+    else {
+      const plugin = PLUGINS.find((p) => p.route === route[0] && p.view);
+      view = plugin ? plugin.view(route.slice(1)) : viewNotFound();
+    }
   } catch (error) {
     console.error(error);
     view = {
@@ -627,6 +1304,19 @@ function render() {
   }
 
   view = view || viewNotFound();
+  /* „Zurück“ führt zum Bereich der Leiste, in dem die Seite liegt. */
+  const tab = navTab(route);
+  if (route.length && location.hash.replace(/\/$/, "") === tab.href) view = { ...view, back: null };
+  else if (view.back === "#/") view = { ...view, back: tab.href };
+  if (view.back && (view.crumbs || []).length > 1 && view.crumbs[0].href === "#/") {
+    view = { ...view, crumbs: [{ label: tab.label, href: tab.href }, ...view.crumbs.slice(1)] };
+  }
+  navEl.querySelectorAll("[data-nav]").forEach((a) => {
+    const on = a.dataset.nav === tab.key;
+    a.classList.toggle("is-active", on);
+    if (on) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  });
   const isLearningPage = (route[0] === "weiterbildung" && route[1] === "modul") || (route[0] === "thema" && route[2]) || (route[0] === "rundum" && route[1]);
   if (isLearningPage && view.title && view.title !== "Nicht gefunden") {
     saveJSON(LAST_KEY, { hash: location.hash, label: view.title, sub: view.lastSub || "" });
@@ -705,45 +1395,11 @@ function pageHead({ eyebrow, title, text, color, aside = "" }) {
    ========================================================================== */
 
 function viewHome() {
-  const questionTotal = wbModules.reduce((sum, m) => sum + m.questions.length, 0);
-  const cardTotal = wbModules.reduce((sum, m) => sum + m.flashcards.length, 0);
-
-  const cards = [
-    topicCard({
-      href: "#/weiterbildung",
-      title: WEITERBILDUNG.titel,
-      subtitle: WEITERBILDUNG.untertitel,
-      text: "Alle Module mit Quiz, Karteikarten, Übungen, Zufallsmodus und Prüfungssimulation.",
-      color: WEITERBILDUNG.farbe,
-      iconName: "book",
-      chips: [`${wbModules.length} Module`, `${questionTotal} Fragen`, `${cardTotal} Karten`],
-      progress: wbModules.length ? learnedModules.size / wbModules.length : 0
-    }),
-    rundumHomeCard(),
-    ...themen.map((t) =>
-      topicCard({
-        href: `#/thema/${encodeURIComponent(t.id)}`,
-        title: t.titel,
-        subtitle: t.untertitel,
-        text: t.beschreibung,
-        color: t.farbe || "#0f766e",
-        iconName: "sparkle",
-        chips: themaSections(t).map((s) => s.short)
-      })
-    ),
-    topicCard({
-      href: "#/eigene",
-      title: "Meine Karten",
-      subtitle: "Selbst gemacht",
-      text: "Eigene Karteikarten und Merksätze anlegen und lernen.",
-      color: "#0d9488",
-      iconName: "pencil",
-      chips: [plural(ownCards().length, "Karte", "Karten")]
-    })
-  ].join("");
-
+  const cta = todayCta();
   const last = loadJSON(LAST_KEY, null);
-  const mistakeCount = mistakeEntries().length;
+  const mistakeList = mistakeEntries();
+  const mistakeCount = mistakeList.length;
+  const mistakeToday = mistakeList.filter((e) => !mistakeRightToday(questionId(e.q))).length;
   const quickLinks = [
     last && last.hash
       ? `<a class="quick" href="${esc(last.hash)}" style="--c:#2563eb;">
@@ -755,10 +1411,11 @@ function viewHome() {
     mistakeCount
       ? `<a class="quick" href="#/fehler" style="--c:#c2410c;">
            <span class="quick-icon">${icon("target")}</span>
-           <span class="quick-body"><small>Meine Fehler</small><strong>${plural(mistakeCount, "Frage", "Fragen")} wiederholen</strong></span>
+           <span class="quick-body"><small>Meine Fehler</small><strong>${mistakeToday ? `${plural(mistakeToday, "Frage", "Fragen")} wiederholen` : "Für heute geschafft"}</strong></span>
            <span class="tile-arrow">${icon("arrowRight")}</span>
          </a>`
-      : ""
+      : "",
+    planStrip()
   ].join("");
 
   return {
@@ -769,21 +1426,175 @@ function viewHome() {
       <section class="home-intro">
         <p class="eyebrow">Meine Lernwelt</p>
         <h1>Was lernst du heute?</h1>
-        <p class="lead">Wähle ein Thema. Dahinter findest du alles, was dazu gehört.</p>
       </section>
-      ${todayCta()}
+      ${cta}
+      <div class="quick-row">${quickLinks}</div>
       ${streakStrip()}
-      ${quickLinks ? `<div class="quick-row">${quickLinks}</div>` : ""}
-      <div class="topic-grid">${cards}</div>
-      <nav class="home-footer">
-        <a href="#/statistik">${icon("chart")} Statistik &amp; Sicherung</a>
-        <a href="#/fokus">${icon("target")} Fokus-Timer</a>
-        <a href="#/eigene">${icon("pencil")} Meine Karten</a>
-        <a href="#/rundum">${icon("mindmap")} Marketing rundum</a>
-        <a href="#/begriffe">${icon("book")} Begriffe A–Z</a>
-        <a href="#/suche">${icon("search")} Suche</a>
-      </nav>
-      ${versionFooter()}`
+      ${backupReminder()}
+      <div class="tile-grid home-entries">
+        ${tile({ href: "#/weiterbildung", title: WEITERBILDUNG.titel, text: "Module mit Quiz, Karten und Prüfung", meta: `${learnedModules.size} von ${wbModules.length} Modulen gelernt`, iconName: "book", color: WEITERBILDUNG.farbe })}
+        ${tile({ href: "#/lernen", title: "Themen & eigene Karten", text: "KI, SEO, Social Media, Recht und mehr", meta: plural(themen.length, "Thema", "Themen"), iconName: "sparkle", color: "#7c3aed" })}
+        ${tile({ href: "#/anwenden", title: "Anwenden & üben", text: "Werkstatt, Fälle und Arbeitshelfer", meta: "Vom Wissen zum Können", iconName: "pencil", color: "#c2410c" })}
+        ${tile({ href: "#/nachschlagen", title: "Nachschlagen", text: "Rundum, Begriffe, Spickzettel und Suche", meta: plural(glossaryEntries().length, "Begriff", "Begriffe"), iconName: "search", color: "#0f766e" })}
+      </div>
+      ${versionFooter()}`,
+    mount(root) {
+      const later = root.querySelector("[data-backup-later]");
+      if (later)
+        later.addEventListener("click", () => {
+          saveDevice({ hinweisAb: addDays(BACKUP_REMIND_DAYS) });
+          later.closest(".backup-hint").remove();
+        });
+    }
+  };
+}
+
+/* ==========================================================================
+   Bereiche der Leiste unten
+   ========================================================================== */
+
+const NAV_TABS = [
+  { key: "start", href: "#/", label: "Start", iconName: "home", routes: ["heute", "fehler", "plan", "ausgesetzt"] },
+  { key: "lernen", href: "#/lernen", label: "Lernen", iconName: "book", routes: ["lernen", "weiterbildung", "thema", "eigene", "vortest", "fokus"] },
+  { key: "anwenden", href: "#/anwenden", label: "Anwenden", iconName: "pencil", routes: ["anwenden"] },
+  { key: "nachschlagen", href: "#/nachschlagen", label: "Nachschlagen", iconName: "search", routes: ["nachschlagen", "rundum", "begriffe", "suche"] },
+  { key: "fortschritt", href: "#/statistik", label: "Fortschritt", iconName: "chart", routes: ["statistik", "neuigkeiten"] }
+];
+ICONS.home = '<path d="m3 11 9-8 9 8"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/>';
+
+function navTab(route) {
+  const key = route[0] || "";
+  return (
+    NAV_TABS.find((t) => t.routes.includes(key)) ||
+    (key && PLUGINS.some((p) => p.route === key) ? NAV_TABS.find((t) => t.key === "anwenden") : NAV_TABS[0])
+  );
+}
+
+const navEl = document.createElement("nav");
+navEl.className = "bottom-nav";
+navEl.setAttribute("aria-label", "Hauptbereiche");
+navEl.innerHTML = `<div class="bottom-nav-inner">${NAV_TABS.map((t) => `<a href="${t.href}" data-nav="${t.key}">${icon(t.iconName)}<span>${t.label}</span></a>`).join("")}</div>`;
+document.body.appendChild(navEl);
+
+/* Leiste wegblenden, solange am Touchgerät getippt wird: Sie soll weder Notizfeld noch Tastatur im Weg sein. */
+const NO_KEYBOARD = ["checkbox", "radio", "range", "file", "button", "submit", "color"];
+const isTypingField = (el) => !!el && (el.tagName === "TEXTAREA" || el.isContentEditable || (el.tagName === "INPUT" && !NO_KEYBOARD.includes(el.type)));
+let typingTimer = null;
+/* Nur Felder, die wirklich angetippt oder beschrieben wurden. Setzt die App den Fokus selbst
+   (Suche), bleibt die Tastatur auf dem iPhone zu und die Leiste muss sichtbar bleiben. */
+let touchedField = null;
+function updateTyping() {
+  const el = document.activeElement;
+  if (el === touchedField && isTypingField(el) && window.matchMedia("(pointer: coarse)").matches) {
+    clearTimeout(typingTimer);
+    typingTimer = null;
+    document.body.classList.add("is-typing");
+  } else if (!typingTimer && document.body.classList.contains("is-typing")) {
+    /* Kurz warten, damit die Leiste nicht unter dem Finger auftaucht, der gerade einen Knopf drückt. */
+    typingTimer = setTimeout(() => {
+      typingTimer = null;
+      document.body.classList.remove("is-typing");
+    }, 300);
+  }
+}
+function touchField(event) {
+  const label = event.target.closest && event.target.closest("label");
+  const el = isTypingField(event.target) ? event.target : label && label.control;
+  if (isTypingField(el)) touchedField = el;
+  updateTyping();
+}
+document.addEventListener("pointerdown", touchField);
+document.addEventListener("input", touchField);
+document.addEventListener("focusin", updateTyping);
+document.addEventListener("focusout", () => setTimeout(updateTyping, 0));
+/* Verschwindet ein Feld beim Neuzeichnen, kommt nicht immer ein focusout. */
+new MutationObserver(updateTyping).observe(appEl, { childList: true, subtree: true });
+
+function rowLink({ href, title, text, iconName, color, dot = "" }) {
+  return `
+    <a class="module-tile" href="${href}" style="--c:${color}; --c-soft:${hexToSoft(color)};">
+      ${dot}
+      <span class="module-num">${icon(iconName)}</span>
+      <span class="module-info"><strong>${esc(title)}</strong>${text ? `<span>${esc(text)}</span>` : ""}</span>
+      <span class="tile-arrow">${icon("arrowRight")}</span>
+    </a>`;
+}
+
+function viewLearn() {
+  const questions = wbModules.reduce((sum, m) => sum + m.questions.length, 0);
+  const cards = wbModules.reduce((sum, m) => sum + m.flashcards.length, 0);
+  const health = new Map(allGroupHealth().map((r) => [r.group, r.health]));
+  return {
+    title: "Lernen",
+    crumbs: [{ label: "Lernen" }],
+    html: `
+      ${pageHead({ eyebrow: "Lernen", title: "Was möchtest du lernen?", color: "#2563eb" })}
+      <div class="quick-row">${planStrip()}</div>
+      <h2 class="section-title">Weiterbildung</h2>
+      <div class="tile-grid">
+        ${tile({ href: "#/weiterbildung", title: WEITERBILDUNG.titel, text: "Zufallsmodus, Prüfung und alle Module", meta: `${questions} Fragen · ${cards} Karten`, iconName: "book", color: WEITERBILDUNG.farbe })}
+        ${tile({ href: "#/weiterbildung/module", title: "Module", text: "Direkt zur Modulübersicht", meta: `${learnedModules.size} von ${wbModules.length} gelernt`, iconName: "grid", color: WEITERBILDUNG.farbe })}
+      </div>
+      <h2 class="section-title spaced">Themen</h2>
+      <div class="module-grid">${themen
+        .map((t) =>
+          rowLink({
+            href: `#/thema/${encodeURIComponent(t.id)}`,
+            title: t.titel,
+            text: t.untertitel || "",
+            iconName: "sparkle",
+            color: t.farbe || "#0f766e",
+            dot: health.has(t.titel) ? healthDot(health.get(t.titel)) : ""
+          })
+        )
+        .join("")}</div>
+      <h2 class="section-title spaced">Eigenes</h2>
+      <div class="module-grid">
+        ${rowLink({ href: "#/eigene", title: "Meine Karten", text: plural(ownCards().length, "eigene Karte", "eigene Karten"), iconName: "pencil", color: "#0d9488" })}
+        ${rowLink({ href: "#/fokus", title: "Fokus-Timer", text: "25 Minuten lernen, 5 Minuten Pause", iconName: "target", color: "#dc2626" })}
+      </div>`
+  };
+}
+
+function viewApply() {
+  const tiles = pluginCall("home");
+  return {
+    title: "Anwenden",
+    crumbs: [{ label: "Anwenden" }],
+    html: `
+      ${pageHead({ eyebrow: "Anwenden & üben", title: "Vom Wissen zum Können", color: "#c2410c" })}
+      ${tiles.length ? `<div class="tile-grid nav-tiles">${tiles.map(tile).join("")}</div>` : `<div class="empty small">Hier gibt es noch keine Bereiche.</div>`}`
+  };
+}
+
+function viewLookup() {
+  const all = glossaryEntries();
+  const marked = starredTerms();
+  return {
+    title: "Nachschlagen",
+    crumbs: [{ label: "Nachschlagen" }],
+    html: `
+      ${pageHead({ eyebrow: "Nachschlagen", title: "Was suchst du?", color: "#0f766e" })}
+      <form class="search-box" id="lookupForm" role="search">
+        ${icon("search")}
+        <input id="lookupInput" type="search" aria-label="Alles durchsuchen" placeholder="Alles durchsuchen …" autocomplete="off" enterkeyhint="search" />
+      </form>
+      <div class="tile-grid nav-tiles">
+        ${RUNDUM.length ? tile({ href: "#/rundum", title: "Online-Marketing rundum", text: "Landkarte mit Grafiken und Anleitungen", meta: `${RUNDUM.length} Bereiche`, iconName: "mindmap", color: "#0f766e" }) : ""}
+        ${tile({ href: "#/begriffe", title: "Begriffe A–Z", text: "Alle Fachbegriffe, auch zum Lernen", meta: plural(all.length, "Begriff", "Begriffe"), iconName: "book", color: "#2563eb" })}
+        ${RUNDUM.length ? tile({ href: "#/rundum/spickzettel", title: "Spickzettel", text: "Begriffe, Formeln und Anleitungen", meta: "Filterbar", iconName: "report", color: "#7c3aed" }) : ""}
+        ${tile({ href: "#/suche", title: "Suche", text: "Karten, Fragen, Begriffe und Rundum", meta: "Über alles", iconName: "search", color: "#c2410c" })}
+        ${RUNDUM.length ? tile({ href: "#/rundum/ganzes", title: "Das große Ganze", text: "Wie alle Bereiche zusammenarbeiten", meta: "Überblick", iconName: "grid", color: "#0f766e" }) : ""}
+        ${RUNDUM.length ? tile({ href: "#/rundum/test", title: "Master-Test", text: "Fragen quer durch alle Bereiche", meta: "Teste dich", iconName: "award", color: "#4d5b9e" }) : ""}
+        ${tile({ href: "#/begriffe/gemerkt", title: "Gemerkte Begriffe", text: "Deine Begriffe mit Stern", meta: plural(all.filter((e) => marked.has(e.id)).length, "Begriff", "Begriffe"), iconName: "target", color: "#b45309" })}
+      </div>`,
+    mount(root) {
+      root.querySelector("#lookupForm").addEventListener("submit", (event) => {
+        event.preventDefault();
+        const q = root.querySelector("#lookupInput").value.trim();
+        location.hash = q ? `#/suche/${encodeURIComponent(q)}` : "#/suche";
+      });
+    }
   };
 }
 
@@ -1050,7 +1861,7 @@ function mountExam(el, getPool = weiterbildungExamPool, count = EXAM_QUESTION_CO
   let result = null;
 
   const start = () => {
-    questions = sample(getPool(), count);
+    questions = sample(getPool(), count).map((entry) => ({ ...entry, q: mixOptions(entry.q) }));
     selections = {};
     result = null;
     draw();
@@ -1201,7 +2012,8 @@ function mountQuiz(el, rawItems, { color = "#2563eb", onReshuffle, record = true
   }
 
   const newAnswer = (q) => {
-    const a = { selected: [], checked: false, correct: false, revealed: false, conf: "", text: "", why: "", whyOpen: false };
+    /* a.q: die Frage, wie sie in diesem Versuch angezeigt wird (Antworten gemischt). */
+    const a = { q: mixOptions(q), selected: [], checked: false, correct: false, revealed: false, conf: "", text: "", why: "", whyOpen: false };
     if (q.type === "match") {
       a.match = {};
       a.rightOrder = shuffle(q.pairs.map((_, i) => i));
@@ -1375,21 +2187,28 @@ function mountQuiz(el, rawItems, { color = "#2563eb", onReshuffle, record = true
         : "Nicht ganz. Grün markiert ist die richtige Lösung.";
     return `
       ${main}
-      <div class="answer-box ${a.correct ? "is-pass" : "is-fail"}"><strong>${verdict}</strong>${confNote}${q.explanation ? `<p>${q.explanation}</p>` : ""}</div>
+      <div class="answer-box ${a.correct ? "is-pass" : "is-fail"}"><strong>${verdict}</strong>${confNote}${q.explanation ? `<p>${q.explanation}</p>` : ""}${a.mistakeNote || ""}</div>
       <button class="why-toggle ${a.whyOpen ? "is-open" : ""}" type="button" data-action="why" aria-expanded="${a.whyOpen ? "true" : "false"}">
         ${icon("bulb")} <span>Warum ist das so?</span> <small>${a.whyOpen ? "Erklärung ausblenden" : "Mehr erklären"}</small>
       </button>
-      ${a.whyOpen ? explainHtml(items[index], q) : ""}`;
+      ${a.whyOpen ? explainHtml({ ...items[index], q }, q) : ""}`;
   };
+
+  /* Freiwillige Notiz, nur für „KI fragen“. Tippen zeichnet nichts neu. */
+  const whyNote = (a) =>
+    PLUGINS.some((p) => p.id === "kifragen")
+      ? `<details class="why-note"${a.why ? " open" : ""}><summary>${icon("pencil")} Notiz für „KI fragen“ <small>freiwillig</small></summary><textarea class="own-answer" data-why rows="2" aria-label="Notiz für KI fragen" placeholder="Was ist dir unklar? Wie hast du gedacht?">${esc(a.why)}</textarea></details>`
+      : "";
 
   const draw = () => {
     if (index >= items.length) return drawSummary();
-    const item = items[index];
-    const q = item.q;
     const a = current();
+    const q = a.q;
+    const item = { ...items[index], q };
     const progress = Math.round((index / items.length) * 100);
     const source = item.label ? `<span class="source" style="--c:${item.color || color};">${item.label}</span>` : "";
     const kind = q.kindLabel || KIND_LABELS[q.kind] || "";
+    const chip = record && !a.checked ? mistakeChip(q) : "";
 
     let actions;
     if (q.type === "open") {
@@ -1413,9 +2232,10 @@ function mountQuiz(el, rawItems, { color = "#2563eb", onReshuffle, record = true
         </div>
         <div class="bar"><span style="width:${progress}%"></span></div>
         <article class="card question">
-          ${source || kind ? `<div class="q-meta">${kind ? `<span class="kind">${kind}</span>` : ""}${source}</div>` : ""}
+          ${source || kind || chip ? `<div class="q-meta">${kind ? `<span class="kind">${kind}</span>` : ""}${source}${chip}</div>` : ""}
           <h3>${q.prompt}</h3>
           ${bodyFor(q, a)}
+          ${a.checked ? pluginCall("quizFeedback", item, q, a).join("") + whyNote(a) : ""}
         </article>
         <div class="quiz-nav">
           <button class="btn btn-ghost" data-action="prev" type="button" ${index === 0 ? "disabled" : ""}>Zurück</button>
@@ -1450,6 +2270,7 @@ function mountQuiz(el, rawItems, { color = "#2563eb", onReshuffle, record = true
     if (index >= items.length) return;
     const a = current();
     if (event.target.matches("[data-own]")) a.text = event.target.value;
+    if (event.target.matches("[data-why]")) a.why = event.target.value;
     if (event.target.matches("[data-num]")) {
       a.num = event.target.value;
       const check = el.querySelector('[data-action="check"]');
@@ -1478,8 +2299,8 @@ function mountQuiz(el, rawItems, { color = "#2563eb", onReshuffle, record = true
   el.onclick = (event) => {
     const btn = event.target.closest("button");
     if (!btn) return;
-    const q = items[index] && items[index].q;
-    const a = q ? current() : null;
+    const a = items[index] ? current() : null;
+    const q = a && a.q;
 
     if (q && btn.dataset.conf && !a.checked) {
       a.conf = a.conf === btn.dataset.conf ? "" : btn.dataset.conf;
@@ -1508,7 +2329,7 @@ function mountQuiz(el, rawItems, { color = "#2563eb", onReshuffle, record = true
         a.checked = true;
         a.correct = evaluate(q, a);
         a.whyOpen = !a.correct;
-        if (record) recordAnswer(q, a.correct, a.conf || "");
+        if (record) a.mistakeNote = mistakeNote(recordAnswer(q, a.correct, a.conf || ""));
         else trackActivity("frage", a.correct);
         checkBadgesSoon();
         return draw();
@@ -1563,7 +2384,9 @@ function mountDeck(el, cards, { key = null, color = "#2563eb", soft = null, sess
   ensureSrsMigrated();
 
   const ids = cards.map(cardId);
-  const dueIndices = () => cards.map((_, i) => i).filter((i) => isDue(ids[i]));
+  let paused = loadPaused();
+  let undo = null;
+  const dueIndices = () => cards.map((_, i) => i).filter((i) => isDue(ids[i]) && !paused[ids[i]]);
   let mode = session ? "lernen" : dueIndices().length ? "lernen" : "alle";
   let order = [];
   let pos = 0;
@@ -1633,10 +2456,11 @@ function mountDeck(el, cards, { key = null, color = "#2563eb", soft = null, sess
 
   const draw = () => {
     if (!order.length) {
-      const next = nextDueLabel(ids);
+      const next = nextDueLabel(ids.filter((id) => !paused[id]));
       el.innerHTML = `
         <div class="deck" style="--c:${color}; --c-soft:${soft || hexToSoft(color, 0.14)};">
           ${header()}
+          ${undoHtml()}
           <div class="result-banner is-pass">
             <span class="result-score">${icon("check")}</span>
             <div><strong>${session ? "Karten für heute geschafft!" : "Alles gelernt, was heute dran ist!"}</strong><p>${next ? `Nächste Wiederholung: ${next}.` : "Stark."}</p></div>
@@ -1652,10 +2476,12 @@ function mountDeck(el, cards, { key = null, color = "#2563eb", soft = null, sess
     const c = card.color || color;
     const s = card.soft || soft || hexToSoft(c, 0.14);
     const entry = srs[ids[i]];
-    const status = !entry ? "Neu" : `Fach ${entry.box} von 5`;
+    const isPaused = !!paused[ids[i]];
+    const status = isPaused ? "Ausgesetzt" : !entry ? "Neu" : `Fach ${entry.box} von ${SRS_MAX_BOX}`;
     el.innerHTML = `
       <div class="deck" style="--c:${c}; --c-soft:${s};">
         ${header()}
+        ${undoHtml()}
         <div class="quiz-top">
           <span>Karte ${pos + 1} von ${order.length}</span>
           <span class="quiz-top-right">
@@ -1676,10 +2502,16 @@ function mountDeck(el, cards, { key = null, color = "#2563eb", soft = null, sess
           <button class="btn btn-ghost" data-action="shuffle" type="button">${icon("shuffle")} Mischen</button>
           <button class="btn btn-ghost" data-action="next" type="button">Überspringen</button>
         </div>
+        <button class="link-btn deck-pause" data-action="${isPaused ? "unpause" : "pause"}" type="button">${icon(isPaused ? "play" : "stop")} ${isPaused ? "Karte zurückholen" : "Karte aussetzen"}</button>
       </div>`;
   };
 
+  function undoHtml() {
+    return undo ? `<div class="deck-undo" role="status"><span>Karte ausgesetzt. <a href="#/ausgesetzt">Zur Liste</a></span><button class="btn btn-soft" type="button" data-action="undo">Rückgängig</button></div>` : "";
+  }
+
   const resetCard = () => {
+    undo = null;
     flipped = false;
     writing = false;
     ownAnswer = "";
@@ -1727,6 +2559,36 @@ function mountDeck(el, cards, { key = null, color = "#2563eb", soft = null, sess
         return drawActions();
       case "speak":
         return toggleSpeak(flipped ? cards[i].back : cards[i].front, btn);
+      case "pause": {
+        setPaused({ ...cards[i], label: cards[i].label || document.title.replace(/ · Lernwelt$/, "") }, true);
+        paused = loadPaused();
+        const removed = mode === "lernen" || session;
+        const at = pos;
+        if (removed) {
+          order.splice(pos, 1);
+          if (pos >= order.length) pos = 0;
+        }
+        resetCard();
+        undo = { i, at, removed };
+        return draw();
+      }
+      case "undo": {
+        if (!undo) return;
+        const u = undo;
+        setPaused(cards[u.i], false);
+        paused = loadPaused();
+        if (u.removed) {
+          order.splice(u.at, 0, u.i);
+          pos = u.at;
+        }
+        resetCard();
+        return draw();
+      }
+      case "unpause":
+        setPaused(cards[i], false);
+        paused = loadPaused();
+        resetCard();
+        return draw();
       case "prev":
         pos = (pos - 1 + order.length) % order.length;
         break;
@@ -1754,6 +2616,9 @@ function mountDeck(el, cards, { key = null, color = "#2563eb", soft = null, sess
 
 function viewMistakes() {
   const entries = mistakeEntries();
+  const open = entries.filter((e) => !mistakeRightToday(questionId(e.q)));
+  const done = entries.filter((e) => mistakeRightToday(questionId(e.q)));
+  const steps = [0, 1, 2].map((n) => entries.filter((e) => mistakeProgress(questionId(e.q)) === n).length);
   return {
     title: "Meine Fehler",
     back: "#/",
@@ -1763,17 +2628,32 @@ function viewMistakes() {
         eyebrow: "Wiederholen",
         title: "Meine Fehler",
         text: entries.length
-          ? `${plural(entries.length, "Frage", "Fragen")}, die du zuletzt falsch beantwortet hast. Beantwortest du eine richtig, verschwindet sie von dieser Liste.`
+          ? `${plural(entries.length, "Frage", "Fragen")}. Eine Frage verschwindet, wenn du sie an drei verschiedenen Tagen richtig beantwortest. Geraten zählt nicht, falsch setzt sie zurück.`
           : "Aktuell keine offenen Fehler. Falsch beantwortete Fragen aus Quiz und Prüfung landen automatisch hier.",
         color: "#c2410c"
       })}
+      ${
+        entries.length
+          ? `<div class="mistake-steps">${steps.map((n, i) => (n ? `<span>${i} von ${MISTAKE_GOAL} Tagen: <strong>${n}</strong></span>` : "")).join("")}</div>`
+          : ""
+      }
       <div id="mistakeMount"></div>`,
     mount(root) {
+      const el = root.querySelector("#mistakeMount");
+      const start = (list) => mountQuiz(el, shuffle(list), { color: "#c2410c" });
       if (!entries.length) {
-        root.querySelector("#mistakeMount").innerHTML = `<div class="empty"><h2>Alles sauber.</h2><p><a href="#/">Zur Startseite</a></p></div>`;
-        return;
+        el.innerHTML = `<div class="empty"><h2>Alles sauber.</h2><p><a href="#/">Zur Startseite</a></p></div>`;
+      } else if (!open.length) {
+        el.innerHTML = `
+          <div class="empty">
+            <h2>Für heute geschafft.</h2>
+            <p>${done.length === 1 ? "Die Frage war" : `Alle ${done.length} Fragen waren`} heute schon richtig. Der nächste Tag zählt ab morgen.</p>
+            <p><button class="btn btn-soft" type="button" data-mistake-again>Trotzdem üben</button></p>
+          </div>`;
+        el.querySelector("[data-mistake-again]").addEventListener("click", () => start(done));
+      } else {
+        start(open);
       }
-      mountQuiz(root.querySelector("#mistakeMount"), shuffle(entries), { color: "#c2410c" });
     }
   };
 }
@@ -1818,6 +2698,16 @@ function viewSearch(rawQuery) {
 
 const SEARCH_LIMIT = 40;
 
+/* Passender Reiter zu einem Rundum-Treffer. Der Text unterscheidet gleichnamige Stellen. */
+function rundumHitHref({ b, titel, text }) {
+  const base = `#/rundum/${b.id}`;
+  if (titel === b.titel && text === `${b.kurz} ${b.merke}`) return base;
+  if (titel === b.vorgehen.titel && text === b.vorgehen.schritte.map((s) => s.join(": ")).join(" · ")) return `${base}/vorgehen`;
+  if (b.begriffe.some(([t, k, e]) => t === titel && text === `${k}${e ? ` ${e}` : ""}`)) return `${base}/begriffe`;
+  const n = b.bloecke.findIndex((x) => x.titel === titel);
+  return n >= 0 ? `${base}/bild/${n}` : base;
+}
+
 function renderSearchResults(query) {
   const terms = foldText(query).split(" ").filter((t) => t.length > 1);
   if (!terms.length) {
@@ -1835,8 +2725,9 @@ function renderSearchResults(query) {
   );
 
   const rundumHits = rundumSearchHits(matches);
+  const pluginHits = pluginCall("suche", matches).flat();
 
-  if (!glossHits.length && !cards.length && !questions.length && !rundumHits.length) {
+  if (!glossHits.length && !cards.length && !questions.length && !rundumHits.length && !pluginHits.length) {
     return `<div class="empty small">Nichts gefunden für „${esc(query)}“.</div>`;
   }
 
@@ -1884,10 +2775,16 @@ function renderSearchResults(query) {
 
   const rundumMarkup = rundumHits
     .slice(0, SEARCH_LIMIT)
-    .map((h) => `<details class="card hit"><summary><span class="q-meta"><span class="source" style="--c:${rundumGruppe(h.b).color};">${esc(h.b.titel)}</span></span><strong>${esc(h.titel)}</strong></summary><p>${esc(h.text)}</p><a class="hit-link" href="#/rundum/${h.b.id}">Zum Bereich ${icon("arrowRight")}</a></details>`)
+    .map((h) => `<details class="card hit"><summary><span class="q-meta"><span class="source" style="--c:${rundumGruppe(h.b).color};">${esc(h.b.titel)}</span></span><strong>${esc(h.titel)}</strong></summary><p>${esc(h.text)}</p><a class="hit-link" href="${rundumHitHref(h)}">Zur Stelle ${icon("arrowRight")}</a></details>`)
+    .join("");
+
+  const pluginMarkup = pluginHits
+    .slice(0, SEARCH_LIMIT)
+    .map((h) => `<a class="card hit" style="display:block;text-decoration:none;" href="${esc(h.href)}"><span class="q-meta"><span class="source" style="--c:${h.color || "#2563eb"};">${esc(h.quelle)}</span></span><strong>${esc(h.titel)}</strong><p>${esc(h.text || "")}</p></a>`)
     .join("");
 
   return `
+    ${pluginHits.length ? `<h2 class="section-title">${icon("target")} Anwenden <small class="count">${pluginHits.length}</small></h2><div class="stack">${pluginMarkup}</div>${more(pluginHits.length)}` : ""}
     ${rundumHits.length ? `<h2 class="section-title">${icon("mindmap")} Marketing rundum <small class="count">${rundumHits.length}</small></h2><div class="stack">${rundumMarkup}</div>${more(rundumHits.length)}` : ""}
     ${glossHits.length ? `<h2 class="section-title${rundumHits.length ? " spaced" : ""}">${icon("book")} Begriffe <small class="count">${glossHits.length}</small></h2><div class="stack">${termMarkup}</div>${more(glossHits.length)}` : ""}
     ${cards.length ? `<h2 class="section-title${glossHits.length || rundumHits.length ? " spaced" : ""}">${icon("cards")} Karteikarten <small class="count">${cards.length}</small></h2><div class="stack">${cardMarkup}</div>${more(cards.length)}` : ""}
@@ -2227,6 +3124,8 @@ function trackActivity(kind, right) {
   }
   act[key] = entry;
   saveJSON(ACTIVITY_KEY, act);
+  requestPersistOnce(act);
+  updateAppBadgeSoon();
 }
 
 function currentStreak(act = loadJSON(ACTIVITY_KEY, {})) {
@@ -2271,7 +3170,7 @@ function streakStrip() {
     </a>`;
 }
 
-function viewStats() {
+function viewStats(focus = "") {
   const act = loadJSON(ACTIVITY_KEY, {});
   const entries = Object.values(act);
   const totalQuestions = entries.reduce((s, e) => s + (e.f || 0), 0);
@@ -2362,9 +3261,12 @@ function viewStats() {
       <h2 class="section-title spaced">${icon("cards")} Karteikarten gewusst</h2>
       <div class="card prog-list">${rows}</div>
 
-      <h2 class="section-title spaced">${icon("save")} Fortschritt sichern</h2>
+      <h2 class="section-title spaced" id="sicherung">${icon("save")} Fortschritt sichern</h2>
       <article class="card backup">
         <p>Dein Fortschritt (gelernte Module, gewusste Karten, Fehler, Statistik) ist nur auf diesem Gerät gespeichert. Wenn du die App vom Home-Bildschirm löschst oder ein neues Handy hast, ist er weg. Sichere ihn deshalb ab und zu.</p>
+        <p class="backup-last" data-backup-last>${backupStatusText()}</p>
+        <p class="hint" data-persist-status>Dauerhafter Speicher: wird geprüft …</p>
+        <button class="btn btn-soft" type="button" data-backup="persist" hidden>Dauerhaften Speicher anfragen</button>
         <div class="backup-actions">
           <button class="btn btn-primary" type="button" data-backup="share" style="--c:#ea580c;">${icon("save")} Sicherung speichern</button>
           <button class="btn btn-soft" type="button" data-backup="copy">Sicherungscode kopieren</button>
@@ -2379,23 +3281,41 @@ function viewStats() {
           </div>
         </details>
         <p class="backup-msg" aria-live="polite"></p>
-      </article>`,
+      </article>
+
+      <h2 class="section-title spaced">${icon("target")} Zahl am App-Symbol</h2>
+      <article class="card app-badge">
+        <p>Zeigt am Symbol der Lernwelt, wie viele Karten und Fragen unter „Heute dran“ warten. Die Zahl aktualisiert sich nur, wenn du die App öffnest oder darin lernst. Bleibt die App zu, bleibt auch die Zahl stehen. Die Lernwelt schickt keine Mitteilungen.</p>
+        <p class="hint" data-badge-status aria-live="polite"></p>
+        <button class="btn btn-soft" type="button" data-badge-toggle hidden></button>
+      </article>
+      <nav class="home-footer" aria-label="Weiteres">
+        <a href="#/plan">${icon("chart")} Lernplan</a>
+        <a href="#/ausgesetzt">${icon("stop")} Ausgesetzte Karten</a>
+        <a href="#/fehler">${icon("target")} Meine Fehler</a>
+        <a href="#/neuigkeiten">${icon("sparkle")} Was ist neu?</a>
+      </nav>`,
     mount(root) {
+      if (focus === "sicherung") setTimeout(() => root.querySelector("#sicherung")?.scrollIntoView({ block: "start" }), 60);
+      wireAppBadge(root.querySelector(".app-badge"));
+      showPersistStatus(root);
+      const backupDone = (data) => {
+        markBackup(data.datum, activityTotal());
+        root.querySelector("[data-backup-last]").textContent = backupStatusText();
+      };
       const msg = root.querySelector(".backup-msg");
       const say = (text, ok = true) => {
         msg.textContent = text;
         msg.classList.toggle("is-error", !ok);
       };
       const restore = (text) => {
+        say("");
         try {
           const data = decodeBackup(text);
-          if (!window.confirm(`Sicherung vom ${new Date(data.datum).toLocaleString("de-DE")} laden? Der aktuelle Fortschritt auf diesem Gerät wird ersetzt.`)) return;
-          Object.keys(localStorage)
-            .filter((k) => k.startsWith("lernapp-"))
-            .forEach((k) => localStorage.removeItem(k));
-          Object.entries(data.daten).forEach(([k, v]) => {
-            if (k.startsWith("lernapp-")) localStorage.setItem(k, v);
-          });
+          const when = new Date(data.datum);
+          const label = Number.isNaN(when.getTime()) ? "ohne Datum" : `vom ${when.toLocaleString("de-DE")}`;
+          if (!window.confirm(`Sicherung ${label} laden? Der aktuelle Fortschritt auf diesem Gerät wird ersetzt.`)) return;
+          applyBackup(data);
           location.reload();
         } catch (error) {
           say(error.message || "Der Code konnte nicht gelesen werden.", false);
@@ -2405,16 +3325,31 @@ function viewStats() {
       root.querySelector(".backup").addEventListener("click", async (event) => {
         const btn = event.target.closest("[data-backup]");
         if (!btn) return;
+        if (btn.dataset.backup === "restore") return restore(root.querySelector("#restoreCode").value);
+        if (btn.dataset.backup === "persist") {
+          btn.disabled = true;
+          const ok = await askPersist();
+          btn.disabled = false;
+          await showPersistStatus(root);
+          return say(ok ? "Der Browser hat dauerhaften Speicher zugesagt." : "Der Browser hat dauerhaften Speicher nicht zugesagt. Sichere deinen Fortschritt selbst.", ok);
+        }
         const data = exportProgress();
         if (btn.dataset.backup === "copy") {
           const code = encodeBackup(data);
           try {
             await navigator.clipboard.writeText(code);
+            backupDone(data);
             say("Sicherungscode kopiert. Speichere ihn z. B. in deinen Notizen.");
           } catch (error) {
             const area = root.querySelector("#restoreCode");
             root.querySelector(".restore").open = true;
             area.value = code;
+            /* Zählt erst, wenn der ganze Code wirklich von Hand kopiert wurde. */
+            area.oncopy = () => {
+              if (area.value !== code || area.selectionEnd - area.selectionStart < code.length) return;
+              backupDone(data);
+              say("Sicherungscode kopiert. Speichere ihn z. B. in deinen Notizen.");
+            };
             area.select();
             say("Kopieren nicht erlaubt – der Code steht unten im Feld, bitte manuell kopieren.");
           }
@@ -2426,27 +3361,40 @@ function viewStats() {
             const file = new File([blob], name, { type: "application/json" });
             if (navigator.canShare && navigator.canShare({ files: [file] })) {
               await navigator.share({ files: [file], title: "Lernwelt-Sicherung" });
+              backupDone(data);
               say("Sicherung erstellt.");
               return;
             }
           } catch (error) {
-            if (error && error.name === "AbortError") return;
+            if (error && error.name === "AbortError") return say("Abgebrochen. Es wurde keine Sicherung gespeichert.", false);
           }
-          const a = document.createElement("a");
-          a.href = URL.createObjectURL(blob);
-          a.download = name;
-          document.body.appendChild(a);
-          a.click();
-          a.remove();
-          setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-          say(`Sicherung als „${name}“ gespeichert.`);
+          try {
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(blob);
+            a.download = name;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+            backupDone(data);
+            say(`Sicherung als „${name}“ heruntergeladen. Prüfe kurz, ob die Datei angekommen ist.`);
+          } catch (error) {
+            say("Die Sicherung konnte nicht gespeichert werden. Nimm den Sicherungscode.", false);
+          }
         }
-        if (btn.dataset.backup === "restore") restore(root.querySelector("#restoreCode").value);
       });
 
       root.querySelector("#restoreFile").addEventListener("change", async (event) => {
         const file = event.target.files && event.target.files[0];
-        if (file) restore(await file.text());
+        event.target.value = "";
+        if (!file) return;
+        let text = "";
+        try {
+          text = await file.text();
+        } catch (error) {
+          return say("Die Datei konnte nicht gelesen werden. Dein Fortschritt ist unverändert.", false);
+        }
+        restore(text || " ");
       });
     }
   };
@@ -2479,10 +3427,257 @@ function decodeBackup(text) {
   } catch (error) {
     throw new Error("Das ist kein gültiger Lernwelt-Sicherungscode.");
   }
-  if (!obj || obj.app !== "lernwelt" || typeof obj.daten !== "object") {
-    throw new Error("Das ist kein gültiger Lernwelt-Sicherungscode.");
-  }
+  checkBackup(obj);
   return obj;
+}
+
+/* ---------- Sicherung prüfen und einspielen ---------- */
+
+const isPlainObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+const isTextList = (v) => Array.isArray(v) && v.every((x) => typeof x === "string");
+const isDay = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
+const isCount = (v) => v === undefined || (Number.isFinite(v) && v >= 0);
+
+/* Erwartete Form der wichtigsten Speicher-Schlüssel. */
+const BACKUP_SHAPES = {
+  "lernapp-learned-modules": (v) => Array.isArray(v),
+  "lernapp-known-cards": isTextList,
+  "lernapp-mistakes": isTextList,
+  "lernapp-abzeichen": isTextList,
+  "lernapp-begriffe-merk": isTextList,
+  "lernapp-decks": isPlainObject,
+  "lernapp-plan": isPlainObject,
+  "lernapp-ausgesetzt": isPlainObject,
+  "lernapp-tagesstand": isPlainObject,
+  "lernapp-erfolge": isPlainObject,
+  "lernapp-vortest": isPlainObject,
+  "lernapp-fehler-tage": (v) => isPlainObject(v) && Object.values(v).every((e) => isPlainObject(e) && isTextList(e.tage)),
+  "lernapp-srs": (v) => isPlainObject(v) && Object.values(v).every((e) => isPlainObject(e) && Number.isFinite(e.box) && isDay(e.due)),
+  "lernapp-aktivitaet": (v) =>
+    isPlainObject(v) && Object.entries(v).every(([k, e]) => isDay(k) && isPlainObject(e) && [e.f, e.r, e.k, e.p].every(isCount)),
+  "lernapp-eigene": (v) => Array.isArray(v) && v.every(isPlainObject)
+};
+
+/* Wirft einen Fehler, wenn irgendetwas an der Sicherung nicht stimmt. Ändert nichts am Speicher. */
+function checkBackup(obj) {
+  if (!isPlainObject(obj) || obj.app !== "lernwelt" || !isPlainObject(obj.daten)) {
+    throw new Error("Das ist kein gültiger Lernwelt-Sicherungscode. Dein Fortschritt ist unverändert.");
+  }
+  if (obj.version !== undefined && obj.version !== 1) {
+    throw new Error("Diese Sicherung stammt aus einer anderen App-Version und kann hier nicht gelesen werden. Dein Fortschritt ist unverändert.");
+  }
+  const entries = Object.entries(obj.daten).filter(([k]) => k.startsWith("lernapp-"));
+  if (!entries.length) throw new Error("In dieser Sicherung ist kein Fortschritt enthalten. Dein Fortschritt ist unverändert.");
+  entries.forEach(([key, raw]) => {
+    let ok = typeof raw === "string";
+    if (ok && (BACKUP_SHAPES[key] || /^\s*[[{]/.test(raw))) {
+      try {
+        const value = JSON.parse(raw);
+        ok = !BACKUP_SHAPES[key] || BACKUP_SHAPES[key](value);
+      } catch (error) {
+        ok = false;
+      }
+    }
+    if (!ok) throw new Error(`Die Sicherung ist beschädigt (${key}). Es wurde nichts geändert, dein Fortschritt ist unverändert.`);
+  });
+}
+
+/* Spielt eine geprüfte Sicherung ein. Klappt das Schreiben nicht vollständig, wird der alte Stand zurückgeholt. */
+function applyBackup(data) {
+  const ownKeys = () => Object.keys(localStorage).filter((k) => k.startsWith("lernapp-"));
+  const before = ownKeys().map((k) => [k, localStorage.getItem(k)]);
+  const next = Object.entries(data.daten).filter(([k]) => k.startsWith("lernapp-"));
+  try {
+    ownKeys().filter((k) => data.daten[k] === undefined).forEach((k) => localStorage.removeItem(k));
+    next.forEach(([k, v]) => localStorage.setItem(k, v));
+    if (next.some(([k, v]) => localStorage.getItem(k) !== v)) throw new Error("unvollständig");
+  } catch (error) {
+    ownKeys().forEach((k) => localStorage.removeItem(k));
+    before.forEach(([k, v]) => localStorage.setItem(k, v));
+    throw new Error("Die Sicherung konnte nicht vollständig gespeichert werden. Dein bisheriger Fortschritt ist wieder da.");
+  }
+  markBackup(data.datum, activityTotal());
+  storageLocked = true;
+}
+
+/* ---------- Gerätestand: gehört nur zu diesem Gerät, nicht in die Sicherung ---------- */
+
+const DEVICE_KEY = "lernwelt-geraet";
+const BACKUP_REMIND_DAYS = 14;
+const BACKUP_REMIND_MIN = 30;
+
+function loadDevice() {
+  const d = loadJSON(DEVICE_KEY, {});
+  return isPlainObject(d) ? d : {};
+}
+
+function saveDevice(patch) {
+  saveJSON(DEVICE_KEY, { ...loadDevice(), ...patch });
+}
+
+/* Beantwortete Fragen + bewertete Karten insgesamt */
+function activityTotal(act = loadJSON(ACTIVITY_KEY, {})) {
+  return Object.values(act).reduce((s, e) => s + (e.f || 0) + (e.k || 0), 0);
+}
+
+function markBackup(datum, stand) {
+  if (Number.isNaN(new Date(datum).getTime())) return;
+  saveDevice({ sicherung: datum, sicherungStand: stand, hinweisAb: "" });
+}
+
+function backupInfo() {
+  const d = loadDevice();
+  const act = loadJSON(ACTIVITY_KEY, {});
+  const last = d.sicherung && !Number.isNaN(new Date(d.sicherung).getTime()) ? new Date(d.sicherung) : null;
+  const firstDay = Object.keys(act).sort()[0];
+  const since = last ? dayKey(last) : firstDay;
+  return {
+    last,
+    days: since ? Math.round((new Date(`${todayStr()}T12:00:00`) - new Date(`${since}T12:00:00`)) / 86400000) : 0,
+    fresh: Math.max(0, activityTotal(act) - (last ? d.sicherungStand || 0 : 0)),
+    snoozed: !!d.hinweisAb && todayStr() < d.hinweisAb
+  };
+}
+
+function backupStatusText() {
+  const i = backupInfo();
+  if (!i.last) return "Letzte Sicherung: auf diesem Gerät noch keine vermerkt.";
+  return `Letzte Sicherung: ${i.last.toLocaleDateString("de-DE")}. Seitdem ${i.fresh === 1 ? "1 Antwort oder Karte" : `${i.fresh} Antworten und Karten`} dazugekommen.`;
+}
+
+function backupReminder() {
+  const i = backupInfo();
+  if (i.snoozed || i.days < BACKUP_REMIND_DAYS || i.fresh < BACKUP_REMIND_MIN) return "";
+  return `
+    <div class="backup-hint">
+      <span class="quick-icon" style="--c:#ea580c;">${icon("save")}</span>
+      <span class="quick-body">
+        <strong>Lernstand sichern?</strong>
+        <small>${i.last ? `Letzte Sicherung vor ${i.days} Tagen` : "Noch keine Sicherung vermerkt"}, ${i.last ? "seitdem" : "bisher"} ${i.fresh} Antworten und Karten.</small>
+      </span>
+      <span class="backup-hint-actions">
+        <a class="btn btn-soft" href="#/statistik/sicherung">Sichern</a>
+        <button class="btn btn-ghost" type="button" data-backup-later>Später</button>
+      </span>
+    </div>`;
+}
+
+/* ---------- Dauerhafter Speicher ---------- */
+
+/* true = zugesagt, false = nicht zugesagt, null = vom Browser nicht unterstützt */
+async function persistState() {
+  try {
+    if (!navigator.storage || !navigator.storage.persisted) return null;
+    return await navigator.storage.persisted();
+  } catch (error) {
+    return null;
+  }
+}
+
+async function askPersist() {
+  try {
+    if (!navigator.storage || !navigator.storage.persist) return false;
+    if (await persistState()) return true;
+    return await navigator.storage.persist();
+  } catch (error) {
+    return false;
+  }
+}
+
+/* Von selbst erst fragen, wenn es etwas zu schützen gibt, und höchstens alle 14 Tage. */
+let persistAsked = false;
+function requestPersistOnce(act) {
+  if (persistAsked || activityTotal(act) < 10) return;
+  persistAsked = true;
+  const last = loadDevice().persistGefragt;
+  if (last && last > addDays(-14)) return;
+  saveDevice({ persistGefragt: todayStr() });
+  askPersist();
+}
+
+async function showPersistStatus(root) {
+  const state = await persistState();
+  const text = root.querySelector("[data-persist-status]");
+  const btn = root.querySelector('[data-backup="persist"]');
+  if (!text || !btn) return;
+  btn.hidden = state !== false;
+  text.textContent =
+    state === true
+      ? "Dauerhafter Speicher: zugesagt. Der Browser räumt deinen Lernstand bei Platzmangel nicht von selbst weg. Löschst du die App oder die Websitedaten, ist er trotzdem weg."
+      : state === false
+        ? "Dauerhafter Speicher: nicht zugesagt. Der Browser darf deinen Lernstand bei Platzmangel oder langer Pause löschen. Auf dem iPhone stehen die Chancen mit der App vom Home-Bildschirm besser."
+        : "Dauerhafter Speicher: Dieser Browser gibt darüber keine Auskunft. Sichere deinen Fortschritt selbst.";
+}
+
+/* ---------- Zahl am App-Symbol ---------- */
+
+const canAppBadge = typeof navigator.setAppBadge === "function" && typeof navigator.clearAppBadge === "function";
+const badgePermission = () => ("Notification" in window ? window.Notification.permission : "granted");
+let appBadgeTimer = null;
+
+async function updateAppBadge() {
+  clearTimeout(appBadgeTimer);
+  if (!canAppBadge || !loadDevice().badge) return true;
+  try {
+    const s = buildTodaySession();
+    const n = s.cards.length + s.questions.length;
+    if (n) await navigator.setAppBadge(n);
+    else await navigator.clearAppBadge();
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
+function updateAppBadgeSoon() {
+  if (!canAppBadge || !loadDevice().badge) return;
+  clearTimeout(appBadgeTimer);
+  appBadgeTimer = setTimeout(updateAppBadge, 1500);
+}
+
+function wireAppBadge(box) {
+  const status = box.querySelector("[data-badge-status]");
+  const btn = box.querySelector("[data-badge-toggle]");
+  if (!canAppBadge) {
+    status.textContent = "Hier nicht verfügbar. Auf dem iPhone geht es nur, wenn die Lernwelt auf dem Home-Bildschirm liegt und von dort geöffnet wird.";
+    return;
+  }
+  const show = () => {
+    const on = !!loadDevice().badge;
+    const permission = badgePermission();
+    btn.hidden = false;
+    btn.textContent = on ? "Zahl ausschalten" : "Zahl einschalten";
+    status.textContent =
+      on && permission === "granted"
+        ? "Eingeschaltet. Zu sehen ist die Zahl nur bei der installierten App, nicht in einem Browser-Tab."
+        : permission === "denied"
+          ? "Mitteilungen sind für die Lernwelt gesperrt, deshalb kann die Zahl fehlen. Erlauben kannst du sie in den Einstellungen deines Geräts oder Browsers."
+          : on
+            ? "Eingeschaltet, aber die Erlaubnis für Mitteilungen fehlt. Schalte die Zahl aus und wieder ein."
+            : "Ausgeschaltet. Beim Einschalten fragt das Gerät nach der Erlaubnis für Mitteilungen, weil die Zahl dazugehört.";
+  };
+  btn.addEventListener("click", async () => {
+    if (loadDevice().badge) {
+      saveDevice({ badge: false });
+      try {
+        await navigator.clearAppBadge();
+      } catch (error) {
+        /* Symbol nicht erreichbar, die Einstellung gilt trotzdem. */
+      }
+      return show();
+    }
+    try {
+      if ("Notification" in window && window.Notification.permission === "default") await window.Notification.requestPermission();
+    } catch (error) {
+      /* Erlaubnis nicht abfragbar */
+    }
+    if (badgePermission() !== "granted") return show();
+    saveDevice({ badge: true });
+    const ok = await updateAppBadge();
+    show();
+    if (!ok) status.textContent = "Das Gerät hat die Zahl nicht angenommen. Sie ist eingeschaltet, wird aber vielleicht nicht angezeigt.";
+  });
+  show();
 }
 
 /* ==========================================================================
@@ -3146,7 +4341,11 @@ function groupHealth(ids, mistakeCount) {
 
 function allGroupHealth() {
   const mistakeByGroup = new Map();
-  mistakeEntries().forEach((e) => mistakeByGroup.set(e.label, (mistakeByGroup.get(e.label) || 0) + 1));
+  /* Ein Fehler zählt weniger, je näher er an „erledigt“ ist (0/1/2 Tage richtig = 3/3, 2/3, 1/3). */
+  mistakeEntries().forEach((e) =>
+    mistakeByGroup.set(e.label, (mistakeByGroup.get(e.label) || 0) + MISTAKE_GOAL - mistakeProgress(questionId(e.q)))
+  );
+  mistakeByGroup.forEach((n, label) => mistakeByGroup.set(label, n / MISTAKE_GOAL));
   const rows = wbModules.map((m) => ({
     name: m.topic,
     group: m.title,
@@ -3396,7 +4595,7 @@ const BADGES = [
   { id: "fokus10", title: "Tiefenarbeit", text: "10 Fokus-Einheiten geschafft", icon: "target", test: (s) => s.focus >= 10 },
   { id: "pruefung", title: "Bestanden!", text: "Eine Prüfung bestanden", icon: "award", test: (s) => s.examPassed },
   { id: "eigene", title: "Selbermacher", text: "Eigene Karte angelegt", icon: "pencil", test: (s) => s.own >= 1 },
-  { id: "fehlerfrei", title: "Aufgeräumt", text: "Alle Fehler abgearbeitet (nach mind. 20 Fragen)", icon: "check", test: (s) => s.questions >= 20 && s.mistakes === 0 }
+  { id: "fehlerfrei", title: "Aufgeräumt", text: "Keine offenen Fehler (nach mind. 20 Fragen)", icon: "check", test: (s) => s.questions >= 20 && s.mistakes === 0 }
 ];
 
 function badgeStats() {
@@ -3811,6 +5010,10 @@ window.addEventListener("hashchange", render);
 appEl.addEventListener("click", (event) => {
   const lead = event.target.closest(".page-head .lead");
   if (lead) lead.classList.toggle("is-open");
+  const action = event.target.closest("[data-plan-action]");
+  if (action) planAction(action.dataset.planAction);
 });
 render();
 showWhatsNewIfUpdated();
+updateAppBadge();
+document.addEventListener("visibilitychange", updateAppBadge);
