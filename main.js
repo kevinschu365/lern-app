@@ -10,6 +10,7 @@
      #/weiterbildung/modul/<id>/<tab>    Modul (quiz | karten | uebungen | tipps)
      #/weiterbildung/zufall              Zufallsmodus
      #/weiterbildung/pruefung            Prüfungsmodus
+     #/rundum[/<id>]                     Online-Marketing rundum (rundum/rundum.js)
      #/thema/<id>                        Themen-Bereich (z. B. SEO-Tutorial)
      #/thema/<id>/<bereich>              Audio, Video, Quiz, Lernkarten, ...
    ========================================================================== */
@@ -341,6 +342,7 @@ function allQuestions() {
       if (n) list.push({ q: n, label: t.titel, group: t.titel, themeId: t.id, color: t.farbe || "#0891b2", href: `#/thema/${encodeURIComponent(t.id)}/quiz` });
     })
   );
+  list.push(...rundumTestQuestions());
   questionIndexCache = list;
   return list;
 }
@@ -360,6 +362,8 @@ function allCards() {
   ownCards().forEach((c) => list.push({ front: esc(c.front), back: esc(c.back), label: "Meine Karten", color: "#0d9488", href: "#/eigene" }));
   const starred = starredTerms();
   glossaryEntries().filter((e) => starred.has(e.id)).forEach((e) => list.push({ ...termToCard(e), label: "Meine Begriffe" }));
+  /* Rundum-Karten erst, wenn sie einmal gelernt wurden */
+  rundumAllCards().filter((c) => srs[cardId(c)]).forEach((c) => list.push(c));
   return list;
 }
 
@@ -602,6 +606,7 @@ function render() {
     if (!route.length) view = viewHome();
     else if (route[0] === "weiterbildung") view = viewWeiterbildung(route.slice(1));
     else if (route[0] === "thema") view = viewThema(route[1], route[2]);
+    else if (route[0] === "rundum") view = viewRundum(route[1], route[2]);
     else if (route[0] === "fehler") view = viewMistakes();
     else if (route[0] === "suche") view = viewSearch(route[1] || "");
     else if (route[0] === "statistik") view = viewStats();
@@ -622,7 +627,7 @@ function render() {
   }
 
   view = view || viewNotFound();
-  const isLearningPage = (route[0] === "weiterbildung" && route[1] === "modul") || (route[0] === "thema" && route[2]);
+  const isLearningPage = (route[0] === "weiterbildung" && route[1] === "modul") || (route[0] === "thema" && route[2]) || (route[0] === "rundum" && route[1]);
   if (isLearningPage && view.title && view.title !== "Nicht gefunden") {
     saveJSON(LAST_KEY, { hash: location.hash, label: view.title, sub: view.lastSub || "" });
   }
@@ -714,6 +719,7 @@ function viewHome() {
       chips: [`${wbModules.length} Module`, `${questionTotal} Fragen`, `${cardTotal} Karten`],
       progress: wbModules.length ? learnedModules.size / wbModules.length : 0
     }),
+    rundumHomeCard(),
     ...themen.map((t) =>
       topicCard({
         href: `#/thema/${encodeURIComponent(t.id)}`,
@@ -773,6 +779,7 @@ function viewHome() {
         <a href="#/statistik">${icon("chart")} Statistik &amp; Sicherung</a>
         <a href="#/fokus">${icon("target")} Fokus-Timer</a>
         <a href="#/eigene">${icon("pencil")} Meine Karten</a>
+        <a href="#/rundum">${icon("mindmap")} Marketing rundum</a>
         <a href="#/begriffe">${icon("book")} Begriffe A–Z</a>
         <a href="#/suche">${icon("search")} Suche</a>
       </nav>
@@ -940,6 +947,7 @@ function viewWbModule(id, tab) {
       ${pretestBanner("modul", m.id)}
       <nav class="tabs" style="--c:${m.color}; --c-soft:${m.softColor};">${tabs}</nav>
       ${(() => { const n = glossaryEntries().filter((e) => e.gruppe === `wb-${m.id}`).length; return n ? `<a class="term-link" href="#/begriffe/wb-${m.id}">${icon("book")} ${plural(n, "Fachbegriff", "Fachbegriffe")} dieses Moduls nachschlagen ${icon("arrowRight")}</a>` : ""; })()}
+      ${RUNDUM.filter((b) => b.modul === m.id).map((b) => `<a class="term-link" href="#/rundum/${b.id}">${icon("mindmap")} Auf einen Blick: ${esc(b.titel)} ${icon("arrowRight")}</a>`).join("")}
       <section class="tab-body">${body}</section>
       ${pager}`,
     mount(root) {
@@ -1826,7 +1834,9 @@ function renderSearchResults(query) {
     matches(`${e.q.prompt} ${(e.q.options || []).join(" ")} ${solutionText(e.q)} ${e.q.explanation || ""}`)
   );
 
-  if (!glossHits.length && !cards.length && !questions.length) {
+  const rundumHits = rundumSearchHits(matches);
+
+  if (!glossHits.length && !cards.length && !questions.length && !rundumHits.length) {
     return `<div class="empty small">Nichts gefunden für „${esc(query)}“.</div>`;
   }
 
@@ -1872,9 +1882,15 @@ function renderSearchResults(query) {
     .map((e) => `<details class="card hit"><summary><span class="q-meta"><span class="source" style="--c:${e.color};">${esc(e.quelle)}</span></span><strong>${esc(e.begriff)}</strong></summary><p>${esc(e.kurz)}${e.mehr ? `<br />${esc(e.mehr)}` : ""}</p><a class="hit-link" href="#/begriffe/${encodeURIComponent(e.bereich === "wb" ? e.gruppe : e.bereich)}">Im Glossar ${icon("arrowRight")}</a></details>`)
     .join("");
 
+  const rundumMarkup = rundumHits
+    .slice(0, SEARCH_LIMIT)
+    .map((h) => `<details class="card hit"><summary><span class="q-meta"><span class="source" style="--c:${rundumGruppe(h.b).color};">${esc(h.b.titel)}</span></span><strong>${esc(h.titel)}</strong></summary><p>${esc(h.text)}</p><a class="hit-link" href="#/rundum/${h.b.id}">Zum Bereich ${icon("arrowRight")}</a></details>`)
+    .join("");
+
   return `
-    ${glossHits.length ? `<h2 class="section-title">${icon("book")} Begriffe <small class="count">${glossHits.length}</small></h2><div class="stack">${termMarkup}</div>${more(glossHits.length)}` : ""}
-    ${cards.length ? `<h2 class="section-title${glossHits.length ? " spaced" : ""}">${icon("cards")} Karteikarten <small class="count">${cards.length}</small></h2><div class="stack">${cardMarkup}</div>${more(cards.length)}` : ""}
+    ${rundumHits.length ? `<h2 class="section-title">${icon("mindmap")} Marketing rundum <small class="count">${rundumHits.length}</small></h2><div class="stack">${rundumMarkup}</div>${more(rundumHits.length)}` : ""}
+    ${glossHits.length ? `<h2 class="section-title${rundumHits.length ? " spaced" : ""}">${icon("book")} Begriffe <small class="count">${glossHits.length}</small></h2><div class="stack">${termMarkup}</div>${more(glossHits.length)}` : ""}
+    ${cards.length ? `<h2 class="section-title${glossHits.length || rundumHits.length ? " spaced" : ""}">${icon("cards")} Karteikarten <small class="count">${cards.length}</small></h2><div class="stack">${cardMarkup}</div>${more(cards.length)}` : ""}
     ${questions.length ? `<h2 class="section-title spaced">${icon("quiz")} Fragen <small class="count">${questions.length}</small></h2><div class="stack">${questionMarkup}</div>${more(questions.length)}` : ""}`;
 }
 

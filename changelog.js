@@ -4,6 +4,31 @@
 
 window.LERN_CHANGELOG = [
   {
+    version: "2.9",
+    datum: "30.11.2026",
+    titel: "Master-Bereich & Erklärungen",
+    neu: [
+      "Das große Ganze: eine Kampagne in 16 Schritten durch alle wichtigen Bereiche, mit Zusammenspiel der Kanäle und Rechenbeispiel.",
+      "Master-Test: 21 oder 42 gemischte Fragen mit Auswertung, wo du auffrischen solltest.",
+      "TOFU, MOFU und BOFU werden ausführlich erklärt, mit durchgehendem Beispiel.",
+      "Alle Grafiken und Tabellen in „Rundum“ haben jetzt einen erklärenden Text.",
+      "Jeder Bereich verlinkt auf passende Themen mit Audio, Video und Quiz."
+    ]
+  },
+  {
+    version: "2.8",
+    datum: "30.11.2026",
+    titel: "Online-Marketing rundum",
+    neu: [
+      "Neue Landkarte mit 21 Bereichen: von Customer Journey und Funnel über SEO und Social bis KI.",
+      "Jeder Bereich mit passenden Grafiken, Tabellen, Schritt-für-Schritt-Anleitung, wichtigsten Begriffen, typischen Fehlern und Merksatz.",
+      "Spickzettel: alle Begriffe, Formeln und Anleitungen auf einer Seite, mit Filter.",
+      "„Aufgefrischt“ merkt sich, wann du einen Bereich zuletzt angesehen hast, und schlägt den nächsten vor.",
+      "Begriffe und Fragen je Bereich als Karteikarten. Gelernte Karten kommen in „Heute dran“ wieder.",
+      "Links aus den Modulen und Treffer in der Suche."
+    ]
+  },
+  {
     version: "2.7",
     datum: "17.11.2026",
     titel: "Erklärungen & NotebookLM-Medien",

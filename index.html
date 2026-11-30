@@ -15,7 +15,8 @@
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" type="image/png" href="icon.png" />
     <link rel="apple-touch-icon" href="icon.png" />
-    <link rel="stylesheet" href="styles.css?v=2.7" />
+    <link rel="stylesheet" href="styles.css?v=2.9" />
+    <link rel="stylesheet" href="rundum/rundum.css?v=2.9" />
   </head>
   <body>
     <header class="topbar">
@@ -50,8 +51,15 @@
     <script src="themen/recht-datenschutz-2026/thema.js?v=2.7"></script>
 
     <!-- Versionen & Neuigkeiten (neueste Version oben in changelog.js eintragen) -->
-    <script src="changelog.js?v=2.7"></script>
-    <script src="main.js?v=2.7"></script>
+    <script src="changelog.js?v=2.9"></script>
+    <!-- Online-Marketing rundum -->
+    <script src="rundum/daten-1.js?v=2.9"></script>
+    <script src="rundum/daten-2.js?v=2.9"></script>
+    <script src="rundum/daten-3.js?v=2.9"></script>
+    <script src="rundum/erklaerungen.js?v=2.9"></script>
+    <script src="rundum/rundum.js?v=2.9"></script>
+    <script src="rundum/master.js?v=2.9"></script>
+    <script src="main.js?v=2.9"></script>
     <script>
       if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
         navigator.serviceWorker.register("sw.js").catch(() => {});
