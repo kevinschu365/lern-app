@@ -65,21 +65,35 @@
       const [r, ...f] = patch("master", z[1], [z[2], z[3], z[4], z[5]], [0]);
       z.splice(2, 4, r, ...f);
     });
-  /* Berichtigte Karten: [Vorderseite, alte Rückseite, neue Rückseite]. Die Speicher-ID rechnet weiter mit der alten
-     Rückseite (cardId in main.js), der Lernstand der Karte bleibt also erhalten. */
-  const KARTEN = [
-    [
-      "Ladezeit-Faustregel",
-      "Max. 3 Sekunden. Wenn Website länger lädt, springen 6 von 10 Nutzern ab. Besonders kritisch auf Mobile und E-Commerce-Seiten.",
-      "Max. 3 Sekunden. Laut Google (2016, mobile Websites) werden 53 % der Besuche wahrscheinlich abgebrochen, wenn eine Seite länger lädt. Besonders kritisch auf Mobile und E-Commerce-Seiten."
-    ]
-  ];
-  const alt = (window.LERN_KARTEN_ALT = {});
-  KARTEN.forEach(([vorn, vorher, neu]) => {
-    const treffer = (window.modules || []).flatMap((m) => m.flashcards || []).filter((c) => c.front === vorn && c.back === vorher);
-    treffer.forEach((c) => (c.back = neu));
-    if (treffer.length) alt[`${vorn}|${neu}`] = `${vorn}|${vorher}`;
-    else fehler.push(`Karte: ${vorn}`);
+  /* Berichtigungen (antworten/berichtigt.js). Die Speicher-ID rechnet weiter mit dem alten Text
+     (cardId und questionId in main.js), der Lernstand bleibt also erhalten. */
+  const B = window.LERN_BERICHTIGT || { karten: [], fragen: [] };
+  const altKarten = (window.LERN_KARTEN_ALT = {});
+  const altFragen = (window.LERN_FRAGEN_ALT = {});
+  const modul = (id) => (window.modules || []).find((m) => m.id === id) || { flashcards: [], questions: [] };
+  B.karten.forEach((k) => {
+    const treffer = modul(k.modul).flashcards.filter((c) => c.front === k.vorn && c.back.startsWith(k.anfang));
+    if (treffer.length !== 1) return fehler.push(`Karte m${k.modul}: ${k.vorn} (${treffer.length}x)`);
+    const c = treffer[0];
+    const alt = `${c.front}|${c.back}`;
+    if (k.vornNeu) c.front = k.vornNeu;
+    if (k.hinten) c.back = k.hinten;
+    altKarten[`${c.front}|${c.back}`] = alt;
+  });
+  B.fragen.forEach((f) => {
+    const treffer = modul(f.modul).questions.filter((q) => q.prompt === f.frage);
+    if (treffer.length !== 1) return fehler.push(`Frage m${f.modul}: ${f.frage} (${treffer.length}x)`);
+    const q = treffer[0];
+    if (f.frageNeu) {
+      altFragen[f.frageNeu] = f.frage;
+      q.prompt = f.frageNeu;
+    }
+    if (f.erklaerung) q.explanation = f.erklaerung;
+    Object.entries(f.antworten || {}).forEach(([von, nach]) => {
+      const n = (q.options || []).indexOf(von);
+      if (n < 0) fehler.push(`Antwort m${f.modul}: ${von}`);
+      else q.options[n] = nach;
+    });
   });
   if (fehler.length) console.warn("Antwort-Ersatz ungültig:", fehler);
 })();

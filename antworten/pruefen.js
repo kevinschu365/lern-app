@@ -24,6 +24,7 @@ const dir = __dirname;
 fs.readdirSync(dir).filter((f) => /^(m\d+|t-.+|master)\.js$/.test(f)).forEach((f) => lade(`antworten/${f}`));
 console.warn = (...a) => console.log("FEHLER", ...a);
 lade("antworten/zusatz.js");
+lade("antworten/berichtigt.js");
 lade("antworten/anwenden.js");
 const neu = fragen(), P = window.LERN_ANTWORTEN || {}, g = {};
 neu.forEach((x, i) => {

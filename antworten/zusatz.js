@@ -1,6 +1,6 @@
 "use strict";
 /* Zusätzliche falsche Antworten für Mehrfach-Fragen (Format: FORMAT.md, Abschnitt „Zusatz“).
-   Bewusst ohne Zusatz, weil rechtlich: Cookie-Banner und GA4-Datenschutz (m16), vier Fragen im Thema Recht. */
+   Alle Mehrfach-Fragen haben damit mindestens zwei falsche Antworten. */
 window.LERN_ZUSATZ = {
   m4: {
     "Welche Content-Formate gehören zu den möglichen Content-Arten? (Mehrfachantwort)": { falsch: ["Retargeting-Kampagne"] },
@@ -48,6 +48,8 @@ window.LERN_ZUSATZ = {
   },
   m16: {
     "Welche Aussagen zum Consent Manager sind KORREKT?": { falsch: ["Er berechnet die Conversion Rate der Kampagnen"] },
+    "Welche Best Practices gehören zu einem rechtskonformen Cookie-Banner?": { falsch: ["Ablehnen nur per E-Mail an den Betreiber"] },
+    "Welche Datenschutz-Aspekte sind bei der Konfiguration von GA4 wichtig?": { falsch: ["Klarnamen als User-ID übergeben"] },
     "Welche Elemente sind Teil eines Measurement Frameworks?": { falsch: ["Die Farben und Schriften der Marke"] },
     "Welche Datenquellen können in Looker Studio verbunden werden?": { falsch: ["Papierbelege aus dem Aktenordner"] },
     "Welche Aussagen zum Google Tag Manager (GTM) sind KORREKT?": {
@@ -91,6 +93,12 @@ window.LERN_ZUSATZ = {
     "Was hilft gegen erfundene Fakten?": { falsch: ["Der KI sagen, dass jede Frage vollständig beantwortet werden muss"] },
     "Welche Elemente empfiehlt Google für Bild-Prompts in Gemini?": { falsch: ["Dateiname"] },
     "Was erwartet ein Prompt aus der Bibliothek von einer Recherche?": { falsch: ["Lücken mit naheliegenden Annahmen füllen, ohne sie zu kennzeichnen"] }
+  },
+  "t:recht-datenschutz-2026": {
+    "Welche Angaben sollte ein Double-Opt-in-Protokoll enthalten? (mehrere richtig)": { falsch: ["Eine Kopie des Personalausweises"] },
+    "Welche Zusatzangaben gehören bei einer Anwaltskanzlei ins Impressum? (mehrere richtig)": { falsch: ["Privatanschriften aller Angestellten"] },
+    "Welche Merkmale gehören zu einem rechtssicheren Consent-Banner? (mehrere richtig)": { falsch: ["Weitersurfen gilt als Zustimmung"] },
+    "Was musst du ändern? (Mehrere richtig)": { falsch: ["Die Kammerangaben erst auf Nachfrage per E-Mail mitteilen"] }
   },
   "t:seo-tutorial-2026": {
     "Welche der folgenden Aussagen beschreiben die Funktionsweise klassischer Suchmaschinen im Vergleich zu Large Language Models (LLMs) zutreffend? (Wählen Sie alle zutreffenden Antworten)": { falsch: ["Klassische Suchmaschinen formulieren jedes Suchergebnis neu, ohne dafür einen Index zu benötigen."] },

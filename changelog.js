@@ -4,6 +4,19 @@
 
 window.LERN_CHANGELOG = [
   {
+    version: "3.3",
+    datum: "02.12.2026",
+    titel: "Inhalte geprüft",
+    neu: [
+      "Rechtliche Inhalte an amtlichen Quellen geprüft und aktualisiert: TDDDG statt TTDSG, DDG statt TMG, Werbekennzeichnung, Impressum, E-Mail-Werbung und Streitbeilegung.",
+      "GA4: Eine IP-Anonymisierung muss man nicht mehr einschalten. Fragen und Karten sind angepasst.",
+      "Einheitlich erklärt: CLV, Core Web Vitals, CTR und Ranking sowie die Länge der Meta Description.",
+      "Alle Mehrfach-Fragen haben jetzt mindestens zwei falsche Antworten.",
+      "Behoben: In Suche und Vorlesen fehlten Zahlen wie „<0,1“ in einigen Karten.",
+      "Dein Lernstand bleibt bei allen berichtigten Karten und Fragen erhalten."
+    ]
+  },
+  {
     version: "3.2",
     datum: "01.12.2026",
     titel: "Aufgeräumt",

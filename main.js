@@ -437,7 +437,8 @@ function hashText(text) {
 }
 
 function questionId(q) {
-  return `q${hashText(`${q.type}|${q.prompt}`)}`;
+  /* Berichtigte Fragen behalten ihre alte ID (antworten/anwenden.js). */
+  return `q${hashText(`${q.type}|${(window.LERN_FRAGEN_ALT || {})[q.prompt] || q.prompt}`)}`;
 }
 
 function cardId(card) {
@@ -589,7 +590,8 @@ function mistakeChip(q) {
 }
 
 function stripTags(text) {
-  return String(text || "").replace(/<[^>]*>/g, " ");
+  /* Nur echte Tags: „<0,1“ ist Text. */
+  return String(text || "").replace(/<\/?[a-z!][^>]*>/gi, " ");
 }
 
 /* Für Suche: Kleinbuchstaben, Umlaute vereinheitlicht (ä = ae), damit beide Schreibweisen treffen. */
