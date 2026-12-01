@@ -23,6 +23,7 @@ if (liste) {
 const dir = __dirname;
 fs.readdirSync(dir).filter((f) => /^(m\d+|t-.+|master)\.js$/.test(f)).forEach((f) => lade(`antworten/${f}`));
 console.warn = (...a) => console.log("FEHLER", ...a);
+lade("antworten/zusatz.js");
 lade("antworten/anwenden.js");
 const neu = fragen(), P = window.LERN_ANTWORTEN || {}, g = {};
 neu.forEach((x, i) => {
@@ -37,4 +38,5 @@ neu.forEach((x, i) => {
   if (l > 1.35 * Math.max(...a) && l - Math.max(...a) > 8) s.extrem++;
 });
 Object.entries(P).forEach(([q, o]) => Object.keys(o).forEach((f) => { if (!original.some((x) => x.quelle === q && (x.frage === f || `${x.frage} || ${x.fall}` === f))) console.log("UNBEKANNTE FRAGE", q, "|", f); }));
+Object.entries(window.LERN_ZUSATZ).forEach(([q, o]) => Object.keys(o).forEach((f) => { const n = original.filter((x) => x.quelle === q && x.frage === f).length; if (n !== 1) console.log("ZUSATZ PASST NICHT", n, q, "|", f); }));
 Object.entries(g).filter(([k]) => !nur.length || nur.includes(k)).forEach(([k, s]) => console.log(k.padEnd(28), `Fragen ${s.n}, ersetzt ${s.ersetzt} | Einfachauswahl ${s.single}: richtige am längsten ${Math.round((s.lang / s.single) * 100)} %, am kürzesten ${Math.round((s.kurz / s.single) * 100)} %, stark länger ${s.extrem}`));

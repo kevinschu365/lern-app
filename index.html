@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="de">
   <head>
     <meta charset="UTF-8" />
@@ -15,13 +15,13 @@
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" type="image/png" href="icon.png" />
     <link rel="apple-touch-icon" href="icon.png" />
-    <link rel="stylesheet" href="styles.css?v=3.0" />
-    <link rel="stylesheet" href="rundum/rundum.css?v=3.0" />
-    <link rel="stylesheet" href="werkstatt/werkstatt.css?v=3.0" />
-    <link rel="stylesheet" href="helfer/helfer.css?v=3.0" />
-    <link rel="stylesheet" href="faelle/faelle.css?v=3.0" />
-    <link rel="stylesheet" href="verknuepfung/verknuepfung.css?v=3.0" />
-    <link rel="stylesheet" href="kifragen/kifragen.css?v=3.0" />
+    <link rel="stylesheet" href="styles.css?v=3.1" />
+    <link rel="stylesheet" href="rundum/rundum.css?v=3.1" />
+    <link rel="stylesheet" href="werkstatt/werkstatt.css?v=3.1" />
+    <link rel="stylesheet" href="helfer/helfer.css?v=3.1" />
+    <link rel="stylesheet" href="faelle/faelle.css?v=3.1" />
+    <link rel="stylesheet" href="verknuepfung/verknuepfung.css?v=3.1" />
+    <link rel="stylesheet" href="kifragen/kifragen.css?v=3.1" />
   </head>
   <body>
     <header class="topbar">
@@ -38,7 +38,8 @@
       </div>
     </header>
 
-    <main id="app" class="shell" aria-live="polite"></main>
+    <main id="app" class="shell"></main>
+    <div id="live" class="sr-only" role="status" aria-live="polite"></div>
 
     <!-- Weiterbildung 2025 Ecomex -->
     <script src="real-modules.js?v=20261116-2"></script>
@@ -50,56 +51,57 @@
     <script src="themen/seo-tutorial-2026/thema.js?v=2.7"></script>
     <script src="themen/ki-aktuell-2026/thema.js?v=2.7"></script>
     <script src="themen/marketing-trends-2026/thema.js?v=2.7"></script>
-    <script src="themen/prompt-werkstatt/thema.js?v=3.0"></script>
+    <script src="themen/prompt-werkstatt/thema.js?v=3.1"></script>
     <script src="themen/social-kurzvideo-2026/thema.js?v=2.7"></script>
     <script src="themen/analytics-kennzahlen/thema.js?v=2.7"></script>
     <script src="themen/recht-datenschutz-2026/thema.js?v=2.7"></script>
 
     <!-- Versionen & Neuigkeiten (neueste Version oben in changelog.js eintragen) -->
-    <script src="changelog.js?v=3.0"></script>
+    <script src="changelog.js?v=3.1"></script>
     <!-- Online-Marketing rundum -->
-    <script src="rundum/daten-1.js?v=3.0"></script>
-    <script src="rundum/daten-2.js?v=3.0"></script>
-    <script src="rundum/daten-3.js?v=3.0"></script>
-    <script src="rundum/erklaerungen.js?v=3.0"></script>
-    <script src="rundum/rundum.js?v=3.0"></script>
-    <script src="rundum/master.js?v=3.0"></script>
+    <script src="rundum/daten-1.js?v=3.1"></script>
+    <script src="rundum/daten-2.js?v=3.1"></script>
+    <script src="rundum/daten-3.js?v=3.1"></script>
+    <script src="rundum/erklaerungen.js?v=3.1"></script>
+    <script src="rundum/rundum.js?v=3.1"></script>
+    <script src="rundum/master.js?v=3.1"></script>
     <!-- Überarbeitete Antworten (antworten/FORMAT.md) -->
-    <script src="antworten/m1.js?v=3.0"></script>
-    <script src="antworten/m2.js?v=3.0"></script>
-    <script src="antworten/m3.js?v=3.0"></script>
-    <script src="antworten/m4.js?v=3.0"></script>
-    <script src="antworten/m5.js?v=3.0"></script>
-    <script src="antworten/m6.js?v=3.0"></script>
-    <script src="antworten/m7.js?v=3.0"></script>
-    <script src="antworten/m8.js?v=3.0"></script>
-    <script src="antworten/m9.js?v=3.0"></script>
-    <script src="antworten/m10.js?v=3.0"></script>
-    <script src="antworten/m11.js?v=3.0"></script>
-    <script src="antworten/m12.js?v=3.0"></script>
-    <script src="antworten/m13.js?v=3.0"></script>
-    <script src="antworten/m14.js?v=3.0"></script>
-    <script src="antworten/m15.js?v=3.0"></script>
-    <script src="antworten/m16.js?v=3.0"></script>
-    <script src="antworten/m17.js?v=3.0"></script>
-    <script src="antworten/m18.js?v=3.0"></script>
-    <script src="antworten/t-analytics-kennzahlen.js?v=3.0"></script>
-    <script src="antworten/t-ki-aktuell-2026.js?v=3.0"></script>
-    <script src="antworten/t-marketing-trends-2026.js?v=3.0"></script>
-    <script src="antworten/t-prompt-werkstatt.js?v=3.0"></script>
-    <script src="antworten/t-recht-datenschutz-2026.js?v=3.0"></script>
-    <script src="antworten/t-seo-tutorial-2026.js?v=3.0"></script>
-    <script src="antworten/t-social-kurzvideo-2026.js?v=3.0"></script>
-    <script src="antworten/master.js?v=3.0"></script>
-    <script src="antworten/anwenden.js?v=3.0"></script>
+    <script src="antworten/m1.js?v=3.1"></script>
+    <script src="antworten/m2.js?v=3.1"></script>
+    <script src="antworten/m3.js?v=3.1"></script>
+    <script src="antworten/m4.js?v=3.1"></script>
+    <script src="antworten/m5.js?v=3.1"></script>
+    <script src="antworten/m6.js?v=3.1"></script>
+    <script src="antworten/m7.js?v=3.1"></script>
+    <script src="antworten/m8.js?v=3.1"></script>
+    <script src="antworten/m9.js?v=3.1"></script>
+    <script src="antworten/m10.js?v=3.1"></script>
+    <script src="antworten/m11.js?v=3.1"></script>
+    <script src="antworten/m12.js?v=3.1"></script>
+    <script src="antworten/m13.js?v=3.1"></script>
+    <script src="antworten/m14.js?v=3.1"></script>
+    <script src="antworten/m15.js?v=3.1"></script>
+    <script src="antworten/m16.js?v=3.1"></script>
+    <script src="antworten/m17.js?v=3.1"></script>
+    <script src="antworten/m18.js?v=3.1"></script>
+    <script src="antworten/t-analytics-kennzahlen.js?v=3.1"></script>
+    <script src="antworten/t-ki-aktuell-2026.js?v=3.1"></script>
+    <script src="antworten/t-marketing-trends-2026.js?v=3.1"></script>
+    <script src="antworten/t-prompt-werkstatt.js?v=3.1"></script>
+    <script src="antworten/t-recht-datenschutz-2026.js?v=3.1"></script>
+    <script src="antworten/t-seo-tutorial-2026.js?v=3.1"></script>
+    <script src="antworten/t-social-kurzvideo-2026.js?v=3.1"></script>
+    <script src="antworten/master.js?v=3.1"></script>
+    <script src="antworten/zusatz.js?v=3.1"></script>
+    <script src="antworten/anwenden.js?v=3.1"></script>
     <!-- Eigenständige Bereiche (PLUGINS.md) -->
     <script>window.LERN_PLUGINS = [];</script>
-    <script src="werkstatt/werkstatt.js?v=3.0"></script>
-    <script src="helfer/helfer.js?v=3.0"></script>
-    <script src="faelle/faelle.js?v=3.0"></script>
-    <script src="verknuepfung/verknuepfung.js?v=3.0"></script>
-    <script src="kifragen/kifragen.js?v=3.0"></script>
-    <script src="main.js?v=3.0"></script>
+    <script src="werkstatt/werkstatt.js?v=3.1"></script>
+    <script src="helfer/helfer.js?v=3.1"></script>
+    <script src="faelle/faelle.js?v=3.1"></script>
+    <script src="verknuepfung/verknuepfung.js?v=3.1"></script>
+    <script src="kifragen/kifragen.js?v=3.1"></script>
+    <script src="main.js?v=3.1"></script>
     <script>
       if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
         navigator.serviceWorker.register("sw.js").catch(() => {});

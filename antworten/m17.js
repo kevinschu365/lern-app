@@ -201,3 +201,6 @@ window.LERN_ANTWORTEN["m17"] = {
     falsch: ["Wasserfall und V-Modell als agile Methoden", "Gantt-Diagramme ausschließlich für klassische Projekte"]
   }
 };
+
+/* Nachtrag 3.1: Erklärungen berichtigt */
+Object.assign(window.LERN_ANTWORTEN["m17"]["Welche sind die Rollen in Scrum?"], {"erklaerung":"Der Product Owner ordnet und priorisiert das Product Backlog, der Scrum Master unterstützt das Team und sorgt für das Verständnis von Scrum, die Developers liefern in einem selbstorganisierten Team das Produkt."});

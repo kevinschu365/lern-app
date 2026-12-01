@@ -609,6 +609,18 @@ function eingabe(z, wert, name) {
   else feld = `<textarea rows="${o.max && o.max <= 90 ? 1 : 2}" ${attr}>${esc(wert)}</textarea>`;
   return `<div class="ws-feld"><label for="${id}">${esc(z.label)}${o.frei ? " <i>(freiwillig)</i>" : ""}</label>${hilfe}${feld}${zaehler(z, wert)}</div>`;
 }
+/* Passende Arbeitshelfer je Aufgabe. */
+const HELFER = {
+  "suchanzeige": [["rsa", "Google-Anzeige: Zeichen und Vorschau"]],
+  "title-meta": [["snippet", "Title & Meta Description: Länge und Vorschau"]],
+  "funnel": [["funnel", "Funnel-Durchrechner"]],
+  "ab-test": [["stichprobe", "Stichprobe berechnen"], ["check-abtest", "Checkliste A/B-Test"]],
+  "welcome-strecke": [["betreff", "Betreff & Preheader"], ["utm", "UTM-Baukasten für die Links"]],
+  "reel-skript": [["caption", "Social-Caption: Zeichen zählen"]],
+  "landingpage": [["check-landingpage", "Checkliste Landingpage"]],
+  "content-briefing": [["check-blog", "Checkliste Blogartikel"]]
+};
+const helferLinks = (a) => (HELFER[a.id] ? `<nav class="ws-links ws-helfer" aria-label="Passende Arbeitshelfer"><span>Im Arbeitshelfer:</span>${HELFER[a.id].map(([id, t]) => `<a href="#/helfer/${id}">${esc(t)}</a>`).join("")}</nav>` : "");
 function teilKopf(t, i, n) {
   return `<header class="ws-teilkopf"><span>${i + 1}/${n}</span><h2>${esc(t.t)}</h2>${t.h ? `<p>${esc(t.h)}</p>` : ""}</header>`;
 }
@@ -713,6 +725,7 @@ function viewAufgabe(a) {
     html: `<div class="ws" style="${farbe(a)}">${pageHead({ eyebrow: gruppe(a).titel, title: esc(a.titel), text: esc(a.kurz), color: gruppe(a).color })}
       ${e.nochmal ? `<p class="card ws-nochmal">${icon("uhr")}<span>${faellig(e) ? "Heute wieder dran: Versuch es noch einmal ohne Muster." : `Wiederholung geplant für den ${tag(e.nochmal)}.`}</span><button class="btn btn-ghost" data-ws="nochmal-weg" type="button">Entfernen</button></p>` : ""}
       <div class="stack ws-schritte">${STUFEN.map((s, i) => `<a class="card ws-schritt${i + 1 === n ? " is-naechste" : ""}${st[i].ok ? " is-ok" : ""}" href="${link(a, i + 1)}"><b>${st[i].ok ? icon("check") : i + 1}</b><span><strong>${s[0]}</strong><span>${s[1]}</span><small>${st[i].text}</small></span>${icon("arrowRight")}</a>`).join("")}</div>
+      ${helferLinks(a)}
       <h2 class="section-title spaced">Worum es geht</h2><div class="ws-zwei">${fallBox(a.muster, "Muster")}${fallBox(a.neu, "Neuer Fall")}</div>
       ${versuche.length ? `<h2 class="section-title spaced">Deine Versuche</h2><div class="stack">${versuche.map((v) => `<a class="card ws-versuch" href="${link(a, 3, v.id)}"><span><strong>${v.fall === "eigen" ? esc((v.fallText || "Eigener Fall").slice(0, 60)) : esc(a.neu.titel)}</strong><small>${v.ende ? `Fertig am ${tag(v.ende)} · ${(v.check || []).length} von ${a.check.length} Punkten erfüllt` : `Entwurf vom ${tag(v.start)}`}</small></span>${icon("arrowRight")}</a>`).join("")}</div>` : ""}
       ${ber.length ? `<h2 class="section-title spaced">Nachlesen</h2><p class="ws-links">${ber.map((b) => `<a href="#/rundum/${b.id}">${esc(b.titel)}</a>`).join("")}</p>` : ""}
@@ -869,7 +882,7 @@ function viewStart(a) {
     title: `${a.titel}: allein`, back: link(a), crumbs: krumen(a, "Allein"),
     html: rahmen(a, 3, `${fallBox(a.neu, "Neuer Fall")}
       ${entwurf.length ? `<p class="hint">Es gibt schon ${plural(entwurf.length, "Entwurf", "Entwürfe")}: ${entwurf.map((v) => `<a href="${link(a, 3, v.id)}">weiterschreiben (${tag(v.start)})</a>`).join(", ")}</p>` : ""}
-      <div class="ws-leiste"><button class="btn btn-primary" type="button" data-ws="start" data-ws-f="neu">Mit diesem Fall starten</button><button class="btn btn-soft" type="button" data-ws="start" data-ws-f="eigen">Eigenen Fall nehmen</button></div>
+      ${helferLinks(a)}<div class="ws-leiste"><button class="btn btn-primary" type="button" data-ws="start" data-ws-f="neu">Mit diesem Fall starten</button><button class="btn btn-soft" type="button" data-ws="start" data-ws-f="eigen">Eigenen Fall nehmen</button></div>
       <p class="hint">Ein eigener Fall eignet sich gut für echte Arbeit. Bitte keine Namen oder Daten von Mandanten und Kunden eintragen. Alles bleibt auf diesem Gerät und in deiner Sicherung.</p>`),
     mount(root) {
       root.querySelector(".ws").addEventListener("click", (ev) => {
@@ -918,6 +931,7 @@ function viewAllein(a, vid) {
 
   const inhalt = () => `
     ${v.fall === "eigen" ? `<section class="card ws-form"><div class="ws-feld"><label for="ws-fall">Dein eigener Fall</label><small>Branche, Angebot, Ziel, wichtige Fakten. Keine Namen oder Daten von Mandanten und Kunden.</small><textarea id="ws-fall" rows="3" data-ws-fall${v.ende ? " readonly" : ""}>${esc(v.fallText || "")}</textarea></div></section>` : fallBox(a.neu, "Neuer Fall")}
+    ${helferLinks(a)}
     <p class="ws-phasen"><span class="${v.phase === 1 ? "is-an" : ""}">Schreiben</span><span class="${v.phase === 2 ? "is-an" : ""}">Bewerten</span><span class="${v.phase >= 3 ? "is-an" : ""}">Vergleichen</span></p>
     <div data-ws-ziel>${v.phase === 1 ? formular() : bewertung()}</div>
     <p class="ws-mitte"><button class="ws-mini" type="button" data-ws="loeschen">Diesen Versuch löschen</button></p>`;
@@ -1030,6 +1044,8 @@ function viewAllein(a, vid) {
       return `<a class="card ws-karte" href="${link(a)}" style="${farbe(a)}"><span class="ws-icon">${icon(a.icon)}</span><span class="ws-ktext"><strong>${esc(a.titel)}</strong><span>${esc(a.kurz)}</span></span><span class="ws-punkte" aria-label="${st.filter((x) => x.ok).length} von 3 Stufen">${st.map((x) => `<i class="${x.ok ? "is-ok" : x.an ? "is-an" : ""}"></i>`).join("")}</span></a>`;
     }).join("")}</div></section>`;
   },
+  /* Werte der Musterlösung aus Stufe 1, für den Knopf „Muster einsetzen“ im Arbeitshelfer. */
+  muster(id) { const a = aufgabe(id); return a ? musterWerte(a, "m") : null; },
   suche(matches) {
     return AUFGABEN.filter((a) => matches(`Werkstatt Übung Aufgabe ${a.titel} ${a.kurz} ${a.muster.titel} ${a.neu.titel} ${a.teile.map((t) => `${t.t} ${t.zeilen.map((z) => Array.isArray(z) ? z[0] : z).join(" ")}`).join(" ")}`))
       .map((a) => ({ titel: a.titel, text: a.kurz, href: link(a), quelle: "Praxis-Werkstatt", color: gruppe(a).color }));

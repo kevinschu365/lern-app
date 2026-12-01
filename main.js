@@ -21,6 +21,52 @@ const appEl = document.getElementById("app");
 const crumbsEl = document.getElementById("crumbs");
 const backEl = document.getElementById("backBtn");
 
+/* Vor allem anderen merken: Gibt es auf diesem Gerät schon einen Lernstand? */
+const FIRST_VISIT = (() => {
+  try {
+    return !Object.keys(window.localStorage).some((k) => k.startsWith("lernapp-"));
+  } catch (error) {
+    return false;
+  }
+})();
+
+/* Kurze Ansage für Bildschirmleser. */
+function announce(text) {
+  const el = document.getElementById("live");
+  if (el) el.textContent = text;
+}
+
+/* Lernrunde: Kopfzeile, Leiste und Seitentitel weichen, bis die Runde endet. */
+function setRun(on) {
+  document.body.classList.toggle("is-run", on);
+}
+
+const smooth = () => (window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
+
+function runTop(run, progress, count, extra) {
+  return `
+    <div class="run-top">
+      ${run ? `<a class="run-btn" href="${run.close}" aria-label="Runde beenden">${icon("x")}</a>` : ""}
+      <div class="bar"><span style="width:${progress}%"></span></div>
+      <span class="run-count">${count}</span>
+      ${extra}
+    </div>`;
+}
+
+/* Menü mit drei Punkten. */
+function moreMenu(entries) {
+  return entries.length
+    ? `<details class="more-menu"><summary class="icon-btn" aria-label="Mehr Möglichkeiten">⋮</summary><div>${entries
+        .map((e) => `<button type="button" data-action="${e[0]}">${e[1]}</button>`)
+        .join("")}</div></details>`
+    : "";
+}
+document.addEventListener("click", (event) => {
+  document.querySelectorAll(".more-menu[open]").forEach((m) => {
+    if (!m.contains(event.target) || event.target.closest(".more-menu button")) m.open = false;
+  });
+});
+
 const wbModules = window.modules || [];
 const themen = (window.LERN_THEMEN || []).filter((t) => t && t.id && t.titel);
 
@@ -326,6 +372,7 @@ function sameSelection(a, b) {
 const KNOWN_KEY = "lernapp-known-cards";
 const MISTAKES_KEY = "lernapp-mistakes";
 const LAST_KEY = "lernapp-last";
+const LAST_PRACTICE_KEY = "lernapp-last-praxis";
 
 const knownCards = new Set(loadJSON(KNOWN_KEY, []));
 /* Liste der Fehler-IDs (Format unverändert). Der Stand je Fehler liegt getrennt in mistakeDays:
@@ -353,7 +400,9 @@ function questionId(q) {
 }
 
 function cardId(card) {
-  return `c${hashText(`${card.front}|${card.back}`)}`;
+  const key = `${card.front}|${card.back}`;
+  /* Berichtigte Karten behalten ihre alte ID (antworten/anwenden.js). */
+  return `c${hashText((window.LERN_KARTEN_ALT || {})[key] || key)}`;
 }
 
 function recordAnswer(q, correct, confidence = "") {
@@ -454,7 +503,7 @@ function allQuestions() {
   themen.forEach((t) =>
     (t.quiz || []).forEach((q) => {
       const n = normalizeQuestion(q);
-      if (n) list.push({ q: n, gruppe: t.id, label: t.titel, group: t.titel, themeId: t.id, color: t.farbe || "#0891b2", href: `#/thema/${encodeURIComponent(t.id)}/quiz` });
+      if (n) list.push({ q: n, gruppe: t.id, label: t.titel, group: t.titel, themeId: t.id, color: t.farbe || "#0e7490", href: `#/thema/${encodeURIComponent(t.id)}/quiz` });
     })
   );
   list.push(...rundumTestQuestions().map((e) => ({ ...e, gruppe: "rundum" })));
@@ -471,10 +520,10 @@ function allCards() {
   );
   themen.forEach((t) =>
     (t.lernkarten || []).forEach((k) =>
-      list.push({ front: esc(k.vorne), back: esc(k.hinten), gruppe: t.id, label: t.titel, color: t.farbe || "#ea580c", href: `#/thema/${encodeURIComponent(t.id)}/lernkarten` })
+      list.push({ front: esc(k.vorne), back: esc(k.hinten), gruppe: t.id, label: t.titel, color: t.farbe || "#c2410c", href: `#/thema/${encodeURIComponent(t.id)}/lernkarten` })
     )
   );
-  ownCards().forEach((c) => list.push({ front: esc(c.front), back: esc(c.back), gruppe: "eigene", eigen: true, label: "Meine Karten", color: "#0d9488", href: "#/eigene" }));
+  ownCards().forEach((c) => list.push({ front: esc(c.front), back: esc(c.back), gruppe: "eigene", eigen: true, label: "Meine Karten", color: "#0f766e", href: "#/eigene" }));
   const starred = starredTerms();
   glossaryEntries().filter((e) => starred.has(e.id)).forEach((e) => list.push({ ...termToCard(e), gruppe: e.gruppe, eigen: true, label: "Meine Begriffe" }));
   /* Rundum-Karten erst, wenn sie einmal gelernt wurden */
@@ -1024,8 +1073,7 @@ function planAction(action) {
   render();
 }
 
-function todayCta() {
-  const s = buildTodaySession();
+function todayCta(s) {
   if (!s.cards.length && !s.questions.length) {
     const [title, text, href] = s.catchUp
       ? ["Für heute genug aufgeholt", s.rest === 1 ? "1 Wiederholung wartet noch, morgen geht es weiter." : `${s.rest} Wiederholungen warten noch, morgen geht es weiter.`, "#/heute"]
@@ -1039,13 +1087,12 @@ function todayCta() {
       </a>`;
   }
   return `
-    <a class="today-cta" href="#/heute">
-      <span class="today-icon">${icon("play")}</span>
+    <a class="today-cta is-main" href="#/heute">
       <span class="quick-body">
         <strong>${s.catchUp ? "Heute aufholen" : "Heute dran"}</strong>
-        <small>${plural(s.cards.length, "Karte", "Karten")} · ${plural(s.questions.length, "Frage", "Fragen")} · ca. ${s.minutes} Min.${s.catchUp && s.rest ? ` · ${s.rest} weitere warten` : ""}</small>
+        <small>${plural(s.cards.length, "Karte", "Karten")} · ${plural(s.questions.length, "Frage", "Fragen")}${s.catchUp ? ", die ältesten zuerst" : ""}</small>
       </span>
-      <span class="today-go">Los ${icon("arrowRight")}</span>
+      <span class="today-go">Los geht’s ${icon("arrowRight")}</span>
     </a>`;
 }
 
@@ -1216,40 +1263,60 @@ function viewToday() {
           : `Fällige Wiederholungen aus allem und deine Fehler, dazu Neues ${s.plan.schwerpunkt.length ? `aus ${esc(focusName(s.plan.schwerpunkt))}` : "aus allen Themen"}. Ca. ${s.minutes} Minuten.`,
         color: "#2563eb"
       })}
-      ${todayNotes(s)}
-      <nav class="tabs today-tabs" style="--c:#2563eb;">
-        <button class="tab is-active" type="button" data-step="karten">${icon("cards")}<span>1 · Karten</span><small>${s.cards.length}</small></button>
-        <button class="tab" type="button" data-step="fragen">${icon("quiz")}<span>2 · Fragen</span><small>${s.questions.length}</small></button>
-      </nav>
       <section id="todayCards"></section>
       <section id="todayQuestions" hidden></section>
+      <div id="todayNotes">${todayNotes(s)}</div>
       <a class="term-link today-plan" href="#/plan">${icon("chart")} Schwerpunkt und Tempo ändern ${icon("arrowRight")}</a>`,
     mount(root) {
       const cardsEl = root.querySelector("#todayCards");
       const questionsEl = root.querySelector("#todayQuestions");
-      const tabs = root.querySelectorAll("[data-step]");
+      const both = s.cards.length && s.questions.length;
+      let cardsDone = !s.cards.length;
+      let quizMounted = false;
+      /* Am Ende zählt der neue Stand, nicht der vom Anfang der Runde. */
+      const finish = () => {
+        setRun(false);
+        root.querySelector("#todayNotes").innerHTML = todayNotes(buildTodaySession());
+        checkBadgesSoon();
+      };
       const show = (step) => {
-        tabs.forEach((t) => t.classList.toggle("is-active", t.dataset.step === step));
+        stopSpeaking();
         cardsEl.hidden = step !== "karten";
         questionsEl.hidden = step !== "fragen";
+        window.scrollTo(0, 0);
+        if (step === "fragen" && !quizMounted) {
+          quizMounted = true;
+          mountQuiz(questionsEl, s.questions, {
+            color: "#2563eb",
+            run: { close: "#/", step: () => show("karten"), menu: s.cards.length ? [["run-step", "Zu den Karten"]] : [] },
+            onFinish: ({ extra }) => {
+              finish();
+              if (extra && !cardsDone) {
+                extra.innerHTML = `<button class="btn btn-soft" type="button">Weiter mit den Karten ${icon("arrowRight")}</button>`;
+                extra.firstElementChild.addEventListener("click", () => {
+                  setRun(true);
+                  show("karten");
+                });
+              }
+            }
+          });
+        }
       };
-      tabs.forEach((t) => t.addEventListener("click", () => show(t.dataset.step)));
+      const summary = { close: "#/", step: () => show("fragen"), menu: both ? [["run-step", "Zu den Fragen"]] : [] };
       mountDeck(cardsEl, s.cards, {
         session: true,
         color: "#2563eb",
+        run: summary,
         onDone: () => {
-          if (s.questions.length) {
-            cardsEl.insertAdjacentHTML(
-              "beforeend",
-              `<div class="quiz-nav"><span></span><button class="btn btn-primary" type="button" data-go-questions>Weiter zu den Fragen ${icon("arrowRight")}</button></div>`
-            );
-            const go = cardsEl.querySelector("[data-go-questions]");
-            if (go) go.addEventListener("click", () => show("fragen"));
-          }
+          cardsDone = true;
+          if (!s.questions.length) return finish();
+          cardsEl.insertAdjacentHTML(
+            "beforeend",
+            `<div class="run-dock"><button class="btn btn-primary btn-wide" type="button" data-go-questions>Weiter zu den Fragen ${icon("arrowRight")}</button></div>`
+          );
+          cardsEl.querySelector("[data-go-questions]").addEventListener("click", () => show("fragen"));
         }
       });
-      if (s.questions.length) mountQuiz(questionsEl, s.questions, { color: "#2563eb" });
-      else questionsEl.innerHTML = `<div class="empty small">Heute keine Fragen fällig.</div>`;
       if (!s.cards.length && s.questions.length) show("fragen");
     }
   };
@@ -1317,11 +1384,16 @@ function render() {
     if (on) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   });
-  const isLearningPage = (route[0] === "weiterbildung" && route[1] === "modul") || (route[0] === "thema" && route[2]) || (route[0] === "rundum" && route[1]);
+  const isLearningPage = (route[0] === "weiterbildung" && route[1] === "modul") || (route[0] === "thema" && route[2]);
   if (isLearningPage && view.title && view.title !== "Nicht gefunden") {
     saveJSON(LAST_KEY, { hash: location.hash, label: view.title, sub: view.lastSub || "" });
   }
+  if (route[0] === "werkstatt" && route[2]) {
+    saveJSON(LAST_PRACTICE_KEY, { id: route[1], hash: location.hash, label: String(view.title || "").split(":")[0], stufe: route[2] });
+  }
   renderChrome(view);
+  setRun(false);
+  checkBadgesSoon();
   updateFocusUI();
   closeOverlay();
   stopSpeaking();
@@ -1335,6 +1407,7 @@ function render() {
   appEl.classList.add("is-entering");
   if (typeof view.mount === "function") view.mount(appEl);
   document.title = view.title ? `${view.title} · Lernwelt` : "Lernwelt";
+  announce(view.title || "Start");
   window.scrollTo(0, 0);
 }
 
@@ -1394,29 +1467,49 @@ function pageHead({ eyebrow, title, text, color, aside = "" }) {
    Startseite
    ========================================================================== */
 
-function viewHome() {
-  const cta = todayCta();
+function homeContinue() {
+  const row = (href, label, sub, iconName, color) => `
+    <a class="quick" href="${esc(href)}" style="--c:${color};">
+      <span class="quick-icon">${icon(iconName)}</span>
+      <span class="quick-body"><strong>${esc(label)}</strong><small>${esc(sub)}</small></span>
+      <span class="tile-arrow">${icon("arrowRight")}</span>
+    </a>`;
+  const list = [];
   const last = loadJSON(LAST_KEY, null);
-  const mistakeList = mistakeEntries();
-  const mistakeCount = mistakeList.length;
-  const mistakeToday = mistakeList.filter((e) => !mistakeRightToday(questionId(e.q))).length;
-  const quickLinks = [
-    last && last.hash
-      ? `<a class="quick" href="${esc(last.hash)}" style="--c:#2563eb;">
-           <span class="quick-icon">${icon("play")}</span>
-           <span class="quick-body"><small>Weiterlernen</small><strong>${esc(last.label)}</strong></span>
-           <span class="tile-arrow">${icon("arrowRight")}</span>
-         </a>`
-      : "",
-    mistakeCount
-      ? `<a class="quick" href="#/fehler" style="--c:#c2410c;">
-           <span class="quick-icon">${icon("target")}</span>
-           <span class="quick-body"><small>Meine Fehler</small><strong>${mistakeToday ? `${plural(mistakeToday, "Frage", "Fragen")} wiederholen` : "Für heute geschafft"}</strong></span>
-           <span class="tile-arrow">${icon("arrowRight")}</span>
-         </a>`
-      : "",
-    planStrip()
-  ].join("");
+  if (last && last.hash && !String(last.hash).startsWith("#/rundum")) list.push(row(last.hash, last.label, last.sub || "Zuletzt gelernt", "book", "#2563eb"));
+  const practice = loadJSON(LAST_PRACTICE_KEY, null);
+  if (practice && practice.hash && practice.label) {
+    const tries = (((loadJSON("lernapp-werkstatt", {}) || {}).a || {})[practice.id] || {}).v || [];
+    if (!tries.length || tries.some((v) => !v.ende)) list.push(row(practice.hash, practice.label, `Werkstatt · Stufe ${practice.stufe} von 3`, "pencil", "#c2410c"));
+  }
+  return list.length ? `<h2 class="section-title">Weitermachen</h2><div class="quick-row">${list.join("")}</div>` : "";
+}
+
+/* Höchstens ein Hinweis zur selben Zeit: Sichern vor Fehlern. */
+function homeHint() {
+  const backup = backupReminder();
+  if (backup) return backup;
+  const open = mistakeEntries().filter((e) => !mistakeRightToday(questionId(e.q))).length;
+  if (!open) return "";
+  return `
+    <a class="quick" href="#/fehler" style="--c:#c2410c;">
+      <span class="quick-icon">${icon("target")}</span>
+      <span class="quick-body"><strong>${plural(open, "Fehler", "Fehler")} wiederholen</strong><small>Meine Fehler</small></span>
+      <span class="tile-arrow">${icon("arrowRight")}</span>
+    </a>`;
+}
+
+function viewHome() {
+  const s = buildTodaySession();
+  const act = loadJSON(ACTIVITY_KEY, {});
+  const streak = currentStreak(act);
+  const isNew = !Object.keys(srs).length && !activityTotal(act);
+  const open = s.cards.length + s.questions.length;
+  const intro = isNew
+    ? "Kurze Lernrunden für Online-Marketing. Jeden Tag ein paar Minuten, die App merkt sich, was wann wieder drankommt."
+    : s.catchUp && open
+      ? "Nach der Pause holen wir in kleinen Portionen auf."
+      : "";
 
   return {
     title: "",
@@ -1424,21 +1517,25 @@ function viewHome() {
     back: null,
     html: `
       <section class="home-intro">
-        <p class="eyebrow">Meine Lernwelt</p>
-        <h1>Was lernst du heute?</h1>
+        <p class="eyebrow">${streak ? `${plural(streak, "Tag", "Tage")} in Folge` : "Meine Lernwelt"}</p>
+        <h1>${isNew ? "Willkommen in der Lernwelt" : open ? `Heute: ca. ${plural(s.minutes, "Minute", "Minuten")}` : "Für heute geschafft"}</h1>
+        ${intro ? `<p class="home-text">${intro}</p>` : ""}
       </section>
-      ${cta}
-      <div class="quick-row">${quickLinks}</div>
-      ${streakStrip()}
-      ${backupReminder()}
-      <div class="tile-grid home-entries">
-        ${tile({ href: "#/weiterbildung", title: WEITERBILDUNG.titel, text: "Module mit Quiz, Karten und Prüfung", meta: `${learnedModules.size} von ${wbModules.length} Modulen gelernt`, iconName: "book", color: WEITERBILDUNG.farbe })}
-        ${tile({ href: "#/lernen", title: "Themen & eigene Karten", text: "KI, SEO, Social Media, Recht und mehr", meta: plural(themen.length, "Thema", "Themen"), iconName: "sparkle", color: "#7c3aed" })}
-        ${tile({ href: "#/anwenden", title: "Anwenden & üben", text: "Werkstatt, Fälle und Arbeitshelfer", meta: "Vom Wissen zum Können", iconName: "pencil", color: "#c2410c" })}
-        ${tile({ href: "#/nachschlagen", title: "Nachschlagen", text: "Rundum, Begriffe, Spickzettel und Suche", meta: plural(glossaryEntries().length, "Begriff", "Begriffe"), iconName: "search", color: "#0f766e" })}
-      </div>
+      ${todayCta(s)}
+      <form class="search-box" id="homeSearch" role="search">
+        ${icon("search")}
+        <input type="search" aria-label="Nachschlagen" placeholder="Nachschlagen, z. B. ROAS" autocomplete="off" enterkeyhint="search" />
+      </form>
+      ${homeContinue()}
+      ${homeHint()}
+      ${isNew ? `<p class="home-text">Lieber selbst aussuchen? Unter <a href="#/lernen">Lernen</a> findest du alle Module und Themen.</p>` : ""}
       ${versionFooter()}`,
     mount(root) {
+      root.querySelector("#homeSearch").addEventListener("submit", (event) => {
+        event.preventDefault();
+        const q = event.currentTarget.querySelector("input").value.trim();
+        location.hash = q ? `#/suche/${encodeURIComponent(q)}` : "#/suche";
+      });
       const later = root.querySelector("[data-backup-later]");
       if (later)
         later.addEventListener("click", () => {
@@ -1454,11 +1551,11 @@ function viewHome() {
    ========================================================================== */
 
 const NAV_TABS = [
-  { key: "start", href: "#/", label: "Start", iconName: "home", routes: ["heute", "fehler", "plan", "ausgesetzt"] },
-  { key: "lernen", href: "#/lernen", label: "Lernen", iconName: "book", routes: ["lernen", "weiterbildung", "thema", "eigene", "vortest", "fokus"] },
+  { key: "start", href: "#/", label: "Start", iconName: "home", routes: ["heute"] },
+  { key: "lernen", href: "#/lernen", label: "Lernen", iconName: "book", routes: ["lernen", "weiterbildung", "thema", "eigene", "vortest", "fokus", "plan", "ausgesetzt"] },
   { key: "anwenden", href: "#/anwenden", label: "Anwenden", iconName: "pencil", routes: ["anwenden"] },
   { key: "nachschlagen", href: "#/nachschlagen", label: "Nachschlagen", iconName: "search", routes: ["nachschlagen", "rundum", "begriffe", "suche"] },
-  { key: "fortschritt", href: "#/statistik", label: "Fortschritt", iconName: "chart", routes: ["statistik", "neuigkeiten"] }
+  { key: "fortschritt", href: "#/statistik", label: "Fortschritt", iconName: "chart", routes: ["statistik", "neuigkeiten", "fehler"] }
 ];
 ICONS.home = '<path d="m3 11 9-8 9 8"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/>';
 
@@ -1550,7 +1647,7 @@ function viewLearn() {
         .join("")}</div>
       <h2 class="section-title spaced">Eigenes</h2>
       <div class="module-grid">
-        ${rowLink({ href: "#/eigene", title: "Meine Karten", text: plural(ownCards().length, "eigene Karte", "eigene Karten"), iconName: "pencil", color: "#0d9488" })}
+        ${rowLink({ href: "#/eigene", title: "Meine Karten", text: plural(ownCards().length, "eigene Karte", "eigene Karten"), iconName: "pencil", color: "#0f766e" })}
         ${rowLink({ href: "#/fokus", title: "Fokus-Timer", text: "25 Minuten lernen, 5 Minuten Pause", iconName: "target", color: "#dc2626" })}
       </div>`
   };
@@ -2000,7 +2097,7 @@ const KIND_LABELS = {
   spot: "Fehler finden"
 };
 
-function mountQuiz(el, rawItems, { color = "#2563eb", onReshuffle, record = true, onFinish = null } = {}) {
+function mountQuiz(el, rawItems, { color = "#2563eb", onReshuffle, record = true, onFinish = null, run = null } = {}) {
   const base = rawItems.filter((item) => item && item.q);
   let items = base;
   let index = 0;
@@ -2069,12 +2166,12 @@ function mountQuiz(el, rawItems, { color = "#2563eb", onReshuffle, record = true
   };
 
   const confRow = (a) =>
-    `<div class="conf"><span>Wie sicher bist du?</span>${[
+    `<div class="conf" role="group" aria-label="Wie sicher bist du?"><span>Wie sicher?</span>${[
       ["geraten", "Geraten"],
       ["unsicher", "Unsicher"],
       ["sicher", "Sicher"]
     ]
-      .map(([v, l]) => `<button type="button" data-conf="${v}" class="${a.conf === v ? "is-active" : ""}">${l}</button>`)
+      .map(([v, l]) => `<button type="button" data-conf="${v}" aria-pressed="${a.conf === v}" class="${a.conf === v ? "is-active" : ""}">${l}</button>`)
       .join("")}</div>`;
 
   const bodyFor = (q, a) => {
@@ -2163,18 +2260,18 @@ function mountQuiz(el, rawItems, { color = "#2563eb", onReshuffle, record = true
             : q.type === "number"
               ? "Gib das Ergebnis als Zahl ein, Komma oder Punkt sind beide okay."
               : q.type === "spot"
-                ? "Tippe alle Stellen an, die du für falsch hältst, dann „Ergebnis ansehen“."
+                ? "Tippe alle Stellen an, die du für falsch hältst, dann „Prüfen“."
                 : q.kind === "case"
                   ? "Es können eine oder mehrere Antworten richtig sein."
                   : q.kind
               ? ""
               : "Es können eine oder mehrere Antworten richtig sein.";
-      return `${main}${hint ? `<p class="hint">${hint}</p>` : ""}${isReady(q, a) || q.type === "number" ? confRow(a) : ""}`;
+      return `${main}${hint ? `<p class="hint">${hint}</p>` : ""}`;
     }
 
     const confNote =
       !a.correct && a.conf === "sicher"
-        ? `<p class="conf-note">Sicherer Irrtum! Genau solche Fehler merkt man sich nach der Korrektur besonders gut. Lies die Erklärung in Ruhe.</p>`
+        ? `<p class="conf-note">Sicherer Irrtum: So etwas merkt man sich nach der Korrektur besonders gut.</p>`
         : a.correct && a.conf === "geraten"
           ? `<p class="conf-note">Gut geraten! Die Frage kommt bald nochmal, damit sie wirklich sitzt.</p>`
           : "";
@@ -2187,11 +2284,11 @@ function mountQuiz(el, rawItems, { color = "#2563eb", onReshuffle, record = true
         : "Nicht ganz. Grün markiert ist die richtige Lösung.";
     return `
       ${main}
-      <div class="answer-box ${a.correct ? "is-pass" : "is-fail"}"><strong>${verdict}</strong>${confNote}${q.explanation ? `<p>${q.explanation}</p>` : ""}${a.mistakeNote || ""}</div>
+      <div class="answer-box ${a.correct ? "is-pass" : "is-fail"}"><strong>${verdict}</strong>${confNote}${q.explanation ? `<p>${q.explanation}</p>` : ""}</div>
       <button class="why-toggle ${a.whyOpen ? "is-open" : ""}" type="button" data-action="why" aria-expanded="${a.whyOpen ? "true" : "false"}">
-        ${icon("bulb")} <span>Warum ist das so?</span> <small>${a.whyOpen ? "Erklärung ausblenden" : "Mehr erklären"}</small>
+        ${icon("bulb")} <span>Mehr dazu</span> <small>${a.whyOpen ? "Ausblenden" : "Begriffe, Karte, Grafik"}</small>
       </button>
-      ${a.whyOpen ? explainHtml({ ...items[index], q }, q) : ""}`;
+      ${a.whyOpen ? explainHtml({ ...items[index], q }, q) + (a.mistakeNote || "") + pluginCall("quizFeedback", { ...items[index], q }, q, a).join("") + whyNote(a) : ""}`;
   };
 
   /* Freiwillige Notiz, nur für „KI fragen“. Tippen zeichnet nichts neu. */
@@ -2205,6 +2302,7 @@ function mountQuiz(el, rawItems, { color = "#2563eb", onReshuffle, record = true
     const a = current();
     const q = a.q;
     const item = { ...items[index], q };
+    if (run && !el.hidden) setRun(true);
     const progress = Math.round((index / items.length) * 100);
     const source = item.label ? `<span class="source" style="--c:${item.color || color};">${item.label}</span>` : "";
     const kind = q.kindLabel || KIND_LABELS[q.kind] || "";
@@ -2218,28 +2316,23 @@ function mountQuiz(el, rawItems, { color = "#2563eb", onReshuffle, record = true
     } else {
       actions = a.checked
         ? `<button class="btn btn-primary" data-action="next" type="button">${index === items.length - 1 ? "Auswertung" : "Weiter"} ${icon("arrowRight")}</button>`
-        : `<button class="btn btn-primary" data-action="check" type="button" ${isReady(q, a) ? "" : "disabled"}>Ergebnis ansehen</button>`;
+        : `<button class="btn btn-primary" data-action="check" type="button" ${isReady(q, a) ? "" : "disabled"}>Prüfen</button>`;
     }
 
     el.innerHTML = `
       <div class="quiz" style="--c:${color};">
-        <div class="quiz-top">
-          <span>Frage ${index + 1} von ${items.length}</span>
-          <span class="quiz-top-right">
-            <span class="quiz-score">${icon("check")} ${correctCount()} richtig</span>
-            ${speakButton()}
-          </span>
-        </div>
-        <div class="bar"><span style="width:${progress}%"></span></div>
+        ${runTop(run, progress, `<span class="sr-only">Frage </span>${index + 1} / ${items.length}`, speakButton() + moreMenu(run ? run.menu || [] : []))}
         <article class="card question">
           ${source || kind || chip ? `<div class="q-meta">${kind ? `<span class="kind">${kind}</span>` : ""}${source}${chip}</div>` : ""}
           <h3>${q.prompt}</h3>
           ${bodyFor(q, a)}
-          ${a.checked ? pluginCall("quizFeedback", item, q, a).join("") + whyNote(a) : ""}
         </article>
-        <div class="quiz-nav">
-          <button class="btn btn-ghost" data-action="prev" type="button" ${index === 0 ? "disabled" : ""}>Zurück</button>
-          ${actions}
+        <div class="run-dock">
+          ${q.type !== "open" && !a.checked ? confRow(a) : ""}
+          <div class="quiz-nav">
+            ${index ? `<button class="btn btn-ghost" data-action="prev" type="button">Zurück</button>` : ""}
+            ${actions}
+          </div>
         </div>
       </div>`;
   };
@@ -2249,6 +2342,9 @@ function mountQuiz(el, rawItems, { color = "#2563eb", onReshuffle, record = true
     const right = correctCount();
     const pct = total ? Math.round((right / total) * 100) : 0;
     const wrongItems = items.filter((it, i) => scorable(it) && !(answers[i] && answers[i].correct));
+    if (run) setRun(false);
+    checkBadgesSoon();
+    announce(`Runde geschafft. ${right} von ${total} richtig.`);
     el.innerHTML = `
       <div class="quiz" style="--c:${color};">
         <div class="bar"><span style="width:100%"></span></div>
@@ -2260,6 +2356,7 @@ function mountQuiz(el, rawItems, { color = "#2563eb", onReshuffle, record = true
           ${wrongItems.length ? `<button class="btn btn-primary" data-action="wrong" type="button">${plural(wrongItems.length, "Fehler", "Fehler")} wiederholen</button>` : ""}
           <button class="btn btn-soft" data-action="again" type="button">Nochmal von vorn</button>
           <button class="btn btn-ghost" data-action="shuffle" type="button">${icon("shuffle")} Neu mischen</button>
+          ${run ? `<a class="btn btn-soft" href="${run.close}">Fertig</a>` : ""}
         </div>
         <div class="quiz-extra"></div>
       </div>`;
@@ -2328,11 +2425,14 @@ function mountQuiz(el, rawItems, { color = "#2563eb", onReshuffle, record = true
         if (!isReady(q, a)) return;
         a.checked = true;
         a.correct = evaluate(q, a);
-        a.whyOpen = !a.correct;
         if (record) a.mistakeNote = mistakeNote(recordAnswer(q, a.correct, a.conf || ""));
         else trackActivity("frage", a.correct);
-        checkBadgesSoon();
-        return draw();
+        draw();
+        announce(`${a.correct ? "Richtig." : "Nicht ganz."} ${stripTags(q.explanation || "")}`);
+        el.querySelector('[data-action="next"]')?.focus({ preventScroll: true });
+        return el.querySelector(".answer-box")?.scrollIntoView({ behavior: smooth(), block: "nearest" });
+      case "run-step":
+        return run.step();
       case "reveal":
         a.revealed = true;
         return draw();
@@ -2352,7 +2452,7 @@ function mountQuiz(el, rawItems, { color = "#2563eb", onReshuffle, record = true
       case "next":
         index += 1;
         draw();
-        return el.scrollIntoView({ behavior: "smooth", block: "start" });
+        return run ? window.scrollTo(0, 0) : el.scrollIntoView({ behavior: smooth(), block: "start" });
       case "prev":
         index = Math.max(0, index - 1);
         return draw();
@@ -2374,7 +2474,7 @@ function mountQuiz(el, rawItems, { color = "#2563eb", onReshuffle, record = true
    Karteikarten
    ========================================================================== */
 
-function mountDeck(el, cards, { key = null, color = "#2563eb", soft = null, session = false, onDone = null } = {}) {
+function mountDeck(el, cards, { key = null, color = "#2563eb", soft = null, session = false, onDone = null, run = null } = {}) {
   if (!cards.length) {
     el.innerHTML = session
       ? `<div class="empty small">Heute keine Karten fällig. ${icon("check")}</div>`
@@ -2431,19 +2531,21 @@ function mountDeck(el, cards, { key = null, color = "#2563eb", soft = null, sess
             ? `<textarea class="own-answer" data-own rows="3" placeholder="Deine Antwort in eigenen Worten …">${esc(ownAnswer)}</textarea>`
             : `<button class="link-btn" type="button" data-action="write">${icon("pencil")} Erst selbst antworten</button>`
         }
-        <button class="btn btn-primary btn-wide" type="button" data-action="flip">Umdrehen</button>`;
+        <div class="run-dock"><button class="btn btn-primary btn-wide" type="button" data-action="flip">Umdrehen</button></div>`;
     }
     const id = ids[i];
     const rate = (r, label, cls) =>
       `<button class="btn rate ${cls}" type="button" data-rate="${r}"><strong>${label}</strong><small>${daysLabel(previewDays(id, r))}</small></button>`;
     return `
       ${ownAnswer.trim() ? `<div class="answer-box own"><strong>Deine Antwort</strong><p>${esc(ownAnswer)}</p></div>` : ""}
-      <p class="hint center">Wie gut wusstest du es?</p>
-      <div class="rates">
-        ${rate(1, "Nochmal", "rate-1")}
-        ${rate(2, "Schwer", "rate-2")}
-        ${rate(3, "Gut", "rate-3")}
-        ${rate(4, "Leicht", "rate-4")}
+      <div class="run-dock">
+        <p class="hint center">Wie gut wusstest du es?</p>
+        <div class="rates">
+          ${rate(1, "Nochmal", "rate-1")}
+          ${rate(2, "Schwer", "rate-2")}
+          ${rate(3, "Gut", "rate-3")}
+          ${rate(4, "Leicht", "rate-4")}
+        </div>
       </div>`;
   };
 
@@ -2471,6 +2573,10 @@ function mountDeck(el, cards, { key = null, color = "#2563eb", soft = null, sess
       return;
     }
 
+    if (run && !el.hidden) {
+      setRun(true);
+      window.scrollTo(0, 0);
+    }
     const i = order[pos];
     const card = cards[i];
     const c = card.color || color;
@@ -2482,14 +2588,19 @@ function mountDeck(el, cards, { key = null, color = "#2563eb", soft = null, sess
       <div class="deck" style="--c:${c}; --c-soft:${s};">
         ${header()}
         ${undoHtml()}
-        <div class="quiz-top">
-          <span>Karte ${pos + 1} von ${order.length}</span>
-          <span class="quiz-top-right">
-            ${card.label ? `<span class="source" style="--c:${c};">${card.label}</span>` : ""}
-            ${speakButton()}
-          </span>
-        </div>
-        <div class="bar"><span style="width:${Math.round(((pos + 1) / order.length) * 100)}%"></span></div>
+        ${runTop(
+          run,
+          Math.round(((run ? cards.length - order.length : pos + 1) / cards.length) * 100),
+          run ? `<span class="sr-only">Noch </span>${order.length}<span class="run-word"> übrig</span>` : `<span class="sr-only">Karte </span>${pos + 1} / ${order.length}`,
+          speakButton() +
+            moreMenu([
+              ...(run ? [["prev", "Vorherige Karte"], ["next", "Überspringen"]] : []),
+              ["shuffle", "Mischen"],
+              [isPaused ? "unpause" : "pause", isPaused ? "Karte zurückholen" : "Karte aussetzen"],
+              ...(run ? run.menu || [] : [])
+            ])
+        )}
+        ${card.label ? `<div><span class="source" style="--c:${c};">${card.label}</span></div>` : ""}
         <button class="flip ${flipped ? "is-flipped" : ""}" type="button" data-action="flip" aria-label="Karte umdrehen">
           <span class="flip-inner">
             <span class="flip-face flip-front"><small>Begriff · ${status}</small><strong>${card.front}</strong><em>Tippen zum Umdrehen</em></span>
@@ -2497,12 +2608,14 @@ function mountDeck(el, cards, { key = null, color = "#2563eb", soft = null, sess
           </span>
         </button>
         <div class="deck-actions">${actionsHtml()}</div>
-        <div class="deck-nav">
+        ${
+          run
+            ? ""
+            : `<div class="deck-nav">
           <button class="btn btn-ghost" data-action="prev" type="button">Zurück</button>
-          <button class="btn btn-ghost" data-action="shuffle" type="button">${icon("shuffle")} Mischen</button>
           <button class="btn btn-ghost" data-action="next" type="button">Überspringen</button>
-        </div>
-        <button class="link-btn deck-pause" data-action="${isPaused ? "unpause" : "pause"}" type="button">${icon(isPaused ? "play" : "stop")} ${isPaused ? "Karte zurückholen" : "Karte aussetzen"}</button>
+        </div>`
+        }
       </div>`;
   };
 
@@ -2553,12 +2666,15 @@ function mountDeck(el, cards, { key = null, color = "#2563eb", soft = null, sess
       case "flip":
         flipped = !flipped;
         el.querySelector(".flip").classList.toggle("is-flipped", flipped);
+        announce(stripTags(flipped ? cards[i].back : cards[i].front));
         return drawActions();
       case "write":
         writing = true;
         return drawActions();
       case "speak":
         return toggleSpeak(flipped ? cards[i].back : cards[i].front, btn);
+      case "run-step":
+        return run.step();
       case "pause": {
         setPaused({ ...cards[i], label: cards[i].label || document.title.replace(/ · Lernwelt$/, "") }, true);
         paused = loadPaused();
@@ -2640,7 +2756,7 @@ function viewMistakes() {
       <div id="mistakeMount"></div>`,
     mount(root) {
       const el = root.querySelector("#mistakeMount");
-      const start = (list) => mountQuiz(el, shuffle(list), { color: "#c2410c" });
+      const start = (list) => mountQuiz(el, shuffle(list), { color: "#c2410c", run: { close: "#/statistik" } });
       if (!entries.length) {
         el.innerHTML = `<div class="empty"><h2>Alles sauber.</h2><p><a href="#/">Zur Startseite</a></p></div>`;
       } else if (!open.length) {
@@ -2802,8 +2918,8 @@ const THEMA_SECTIONS = [
   { key: "praesentation", title: "Präsentation", short: "Präsentation", iconName: "slides", color: "#db2777", items: (t) => t.praesentationen || [] },
   { key: "mindmap", title: "Mindmap", short: "Mindmap", iconName: "mindmap", color: "#7c3aed", items: (t) => t.mindmaps || [] },
   { key: "begriffe", title: "Begriffe A–Z", short: "Begriffe", iconName: "book", color: "#0f766e", items: (t) => t.begriffe || [] },
-  { key: "lernkarten", title: "Lernkarten", short: "Lernkarten", iconName: "cards", color: "#ea580c", items: (t) => t.lernkarten || [] },
-  { key: "quiz", title: "Quiz", short: "Quiz", iconName: "quiz", color: "#0891b2", items: (t) => t.quiz || [] },
+  { key: "lernkarten", title: "Lernkarten", short: "Lernkarten", iconName: "cards", color: "#c2410c", items: (t) => t.lernkarten || [] },
+  { key: "quiz", title: "Quiz", short: "Quiz", iconName: "quiz", color: "#0e7490", items: (t) => t.quiz || [] },
   {
     key: "pruefung",
     title: "Prüfung",
@@ -3154,22 +3270,6 @@ function bestStreak(act) {
   return best;
 }
 
-function streakStrip() {
-  const act = loadJSON(ACTIVITY_KEY, {});
-  const today = act[dayKey(new Date())];
-  const streak = currentStreak(act);
-  if (!streak && !today) return "";
-  const sub = today
-    ? `Heute: ${plural(today.f, "Frage", "Fragen")} · ${plural(today.k, "Karte", "Karten")}`
-    : "Heute noch nicht gelernt – halte deine Serie!";
-  return `
-    <a class="streak ${today ? "" : "is-waiting"}" href="#/statistik">
-      <span class="streak-flame">${icon("flame")}</span>
-      <span class="quick-body"><strong>${plural(streak, "Tag", "Tage")} in Folge</strong><small>${sub}</small></span>
-      <span class="tile-arrow">${icon("arrowRight")}</span>
-    </a>`;
-}
-
 function viewStats(focus = "") {
   const act = loadJSON(ACTIVITY_KEY, {});
   const entries = Object.values(act);
@@ -3187,7 +3287,11 @@ function viewStats(focus = "") {
     [entries.reduce((s, e) => s + (e.p || 0), 0), "Fokus-Einheiten"],
     [`${loadJSON(BADGE_KEY, []).length}/${BADGES.length}`, "Abzeichen"]
   ]
-    .map(([n, l]) => `<div class="stat"><strong>${n}</strong><span>${l}</span></div>`)
+    .map(([n, l]) =>
+      l === "offene Fehler" && n
+        ? `<a class="stat" href="#/fehler"><strong>${n}</strong><span>${l} üben ›</span></a>`
+        : `<div class="stat"><strong>${n}</strong><span>${l}</span></div>`
+    )
     .join("");
 
   const days = [];
@@ -3244,7 +3348,7 @@ function viewStats(focus = "") {
     back: "#/",
     crumbs: [{ label: "Start", href: "#/" }, { label: "Statistik" }],
     html: `
-      ${pageHead({ eyebrow: "Dein Fortschritt", title: "Statistik", text: "Lerne jeden Tag ein bisschen, dann wächst deine Serie.", color: "#ea580c" })}
+      ${pageHead({ eyebrow: "Dein Fortschritt", title: "Statistik", text: "Lerne jeden Tag ein bisschen, dann wächst deine Serie.", color: "#c2410c" })}
       <div class="stats stats-6">${stats}</div>
       <article class="card">
         <h2 class="section-title">${icon("chart")} Letzte 14 Tage</h2>
@@ -3268,7 +3372,7 @@ function viewStats(focus = "") {
         <p class="hint" data-persist-status>Dauerhafter Speicher: wird geprüft …</p>
         <button class="btn btn-soft" type="button" data-backup="persist" hidden>Dauerhaften Speicher anfragen</button>
         <div class="backup-actions">
-          <button class="btn btn-primary" type="button" data-backup="share" style="--c:#ea580c;">${icon("save")} Sicherung speichern</button>
+          <button class="btn btn-primary" type="button" data-backup="share" style="--c:#c2410c;">${icon("save")} Sicherung speichern</button>
           <button class="btn btn-soft" type="button" data-backup="copy">Sicherungscode kopieren</button>
         </div>
         <details class="restore">
@@ -3276,7 +3380,7 @@ function viewStats(focus = "") {
           <p class="hint">Füge einen Sicherungscode ein oder wähle eine Sicherungsdatei. Der aktuelle Fortschritt auf diesem Gerät wird dabei ersetzt.</p>
           <textarea id="restoreCode" rows="4" placeholder="Sicherungscode hier einfügen …"></textarea>
           <div class="backup-actions">
-            <button class="btn btn-primary" type="button" data-backup="restore" style="--c:#ea580c;">Wiederherstellen</button>
+            <button class="btn btn-primary" type="button" data-backup="restore" style="--c:#c2410c;">Wiederherstellen</button>
             <label class="btn btn-soft file-btn">Datei wählen<input id="restoreFile" type="file" accept=".json,application/json,text/plain" hidden /></label>
           </div>
         </details>
@@ -3550,7 +3654,7 @@ function backupReminder() {
   if (i.snoozed || i.days < BACKUP_REMIND_DAYS || i.fresh < BACKUP_REMIND_MIN) return "";
   return `
     <div class="backup-hint">
-      <span class="quick-icon" style="--c:#ea580c;">${icon("save")}</span>
+      <span class="quick-icon" style="--c:#c2410c;">${icon("save")}</span>
       <span class="quick-body">
         <strong>Lernstand sichern?</strong>
         <small>${i.last ? `Letzte Sicherung vor ${i.days} Tagen` : "Noch keine Sicherung vermerkt"}, ${i.last ? "seitdem" : "bisher"} ${i.fresh} Antworten und Karten.</small>
@@ -4314,6 +4418,7 @@ function viewPretest(kind, id) {
       mountQuiz(root.querySelector("#pretestMount"), sample(pool.items, 5).map((q) => ({ q })), {
         color: "#7c3aed",
         record: false,
+        run: { close: pool.href.replace(/\/quiz$/, "") },
         onFinish: ({ extra }) => {
           const done = loadJSON(PRETEST_KEY, {});
           done[`${kind}:${id}`] = todayStr();
@@ -4391,12 +4496,12 @@ function viewOwn() {
         eyebrow: "Selbst gemacht",
         title: "Meine Karten",
         text: "Eigene Karteikarten und Merksätze, z. B. aus deinem Arbeitsalltag. Sie laufen auch in „Heute dran“, in der Suche und in der Sicherung mit.",
-        color: "#0d9488"
+        color: "#0f766e"
       })}
       <form class="card own-form" id="ownForm">
         <label>Vorderseite (Begriff oder Frage)<input id="ownFront" type="text" maxlength="200" required placeholder="z. B. Was ist ein Canonical-Tag?" /></label>
         <label>Rückseite (Erklärung oder Merksatz)<textarea id="ownBack" rows="3" maxlength="800" required placeholder="z. B. Zeigt Google die Original-URL bei doppelten Inhalten."></textarea></label>
-        <button class="btn btn-primary" type="submit" style="--c:#0d9488;">${icon("plus")} Karte speichern</button>
+        <button class="btn btn-primary" type="submit" style="--c:#0f766e;">${icon("plus")} Karte speichern</button>
         <p class="backup-msg" aria-live="polite"></p>
       </form>
       ${
@@ -4436,7 +4541,7 @@ function viewOwn() {
         })
       );
       const deck = root.querySelector("#ownDeck");
-      if (deck) mountDeck(deck, cards.map((c) => ({ front: esc(c.front), back: esc(c.back) })), { key: "eigene", color: "#0d9488" });
+      if (deck) mountDeck(deck, cards.map((c) => ({ front: esc(c.front), back: esc(c.back) })), { key: "eigene", color: "#0f766e" });
     }
   };
 }
@@ -4619,6 +4724,8 @@ function checkBadgesSoon() {
 }
 
 function checkBadges() {
+  /* Nie über einer Erklärung: Während einer Runde warten die Abzeichen. */
+  if (document.body.classList.contains("is-run")) return;
   const unlocked = new Set(loadJSON(BADGE_KEY, []));
   const stats = badgeStats();
   const fresh = BADGES.filter((b) => !unlocked.has(b.id) && b.test(stats));
@@ -4973,6 +5080,8 @@ function showWhatsNewIfUpdated() {
       /* egal */
     }
   };
+  /* Wer neu ist, hat kein Update bekommen. */
+  if (!seen && FIRST_VISIT) return markSeen();
   const baseline = seen || VERSION_FALLBACK_SEEN;
   const fresh = CHANGELOG.filter((e) => compareVersions(e.version, baseline) > 0);
   if (!fresh.length) {

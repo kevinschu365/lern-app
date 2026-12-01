@@ -344,14 +344,16 @@ window.LERN_ANTWORTEN["m5"] = {
 
 Object.assign(window.LERN_ANTWORTEN["m5"]["Welche Rechtsbereiche sind für Social Media Marketing relevant? (mehrere richtig)"], {
   "falsch": [
-    "Baurecht und Bauordnungsrecht"
+    "Baurecht und Bauordnungsrecht",
+    "Jagd- und Waffenrecht"
   ],
-  "erklaerung": "Relevant sind Urheberrecht (Inhalte), Strafrecht (z. B. Beleidigung, Verleumdung), Datenschutzrecht (Daten), Wettbewerbsrecht (unlautere Methoden) und Markenrecht (Schutz der Marke). Das Baurecht spielt für Social Media Marketing keine typische Rolle."
+  "erklaerung": "Relevant sind Urheberrecht (Inhalte), Strafrecht (z. B. Beleidigung, Verleumdung), Datenschutzrecht (Daten), Wettbewerbsrecht (unlautere Methoden) und Markenrecht (Schutz der Marke). Bau-, Jagd- und Waffenrecht spielen für Social Media Marketing keine typische Rolle."
 });
 
 Object.assign(window.LERN_ANTWORTEN["m5"]["Welche Herausforderungen existieren im Social Media Marketing? (mehrere richtig)"], {
   "falsch": [
-    "Fehlende Möglichkeit, Beiträge nach Zeitplan zu posten"
+    "Fehlende Möglichkeit, Beiträge nach Zeitplan zu posten",
+    "Fehlende Statistiken zu Reichweite und Interaktionen"
   ],
-  "erklaerung": "Echte Herausforderungen sind Messbarkeit, fehlende Ressourcen, rechtliche Risiken, schnelle Änderungen der Plattformen und kulturelle Widerstände im Unternehmen. Beiträge zu planen ist dagegen mit vielen Werkzeugen möglich."
+  "erklaerung": "Echte Herausforderungen sind Messbarkeit, fehlende Ressourcen, rechtliche Risiken, schnelle Änderungen der Plattformen und kulturelle Widerstände im Unternehmen. Beiträge zu planen ist dagegen mit vielen Werkzeugen möglich, und Reichweite und Interaktionen zeigen die Plattformen in ihren Statistiken."
 });

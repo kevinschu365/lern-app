@@ -209,3 +209,6 @@ window.LERN_ANTWORTEN["m18"] = {
     falsch: ["System-Prompt als Anfrage, User-Prompt als Basis-Instruktion", "System-Prompt als Antwort der KI, User-Prompt als Eingabe", "System-Prompt für Programmierer, User-Prompt für Laien"]
   }
 };
+
+/* Nachtrag 3.1: Erklärungen berichtigt */
+Object.assign(window.LERN_ANTWORTEN["m18"]["Was ist API vs. UI im Kontext von KI-Tools?"], {"erklaerung":"API: direkte Integration in Prozesse (Automatisierung, Zapier/Make). UI: Nutzung im Webbrowser (z. B. chatgpt.com, gemini.google.com). Beide haben eigene Einsatzgebiete."});

@@ -4,6 +4,26 @@
 
 window.LERN_CHANGELOG = [
   {
+    version: "3.1",
+    datum: "01.12.2026",
+    titel: "Ruhiger und besser lesbar",
+    neu: [
+      "Lernrunde ohne Ablenkung: Während „Heute dran“, „Meine Fehler“ und Vortest siehst du nur Karte oder Frage.",
+      "„Prüfen“, „Weiter“ und die Bewertung bleiben immer unten am Daumen.",
+      "Nach einer Antwort kommt erst die kurze Erklärung. Begriffe, Karte, Grafik und „KI fragen“ liegen hinter „Mehr dazu“.",
+      "Mischen, Überspringen und Karte aussetzen findest du im Menü mit den drei Punkten.",
+      "Abzeichen melden sich erst nach der Runde.",
+      "Neue Startseite: eine Hauptaktion, Suchfeld zum Nachschlagen und „Weitermachen“.",
+      "„Schwerpunkt wählen“ liegt unter Lernen, „Meine Fehler“ auch unter Fortschritt.",
+      "Wer die App neu öffnet, sieht eine Begrüßung statt des Update-Fensters.",
+      "Dunklere graue Schrift, bessere Farben im Dunkelmodus und größere Tippflächen.",
+      "Arbeitshelfer: „Muster einsetzen“ bei Google-Anzeige, Title & Meta Description und UTM-Baukasten. Am Handy mit schmaler Vorschau und zuerst 5 Headlines.",
+      "Werkstatt und Arbeitshelfer verlinken aufeinander: acht Aufgaben führen zum passenden Werkzeug.",
+      "Inhalte berichtigt: Ladezeit-Zahl mit Google-Quelle (53 %), Akismet, Gemini, RAW/JPEG, zwei sprachliche Stellen und die Karte zur Ladezeit.",
+      "53 Mehrfach-Fragen haben jetzt mindestens zwei falsche Antworten und lassen sich nicht mehr durch Ankreuzen von fast allem lösen."
+    ]
+  },
+  {
     version: "3.0",
     datum: "30.11.2026",
     titel: "Vom Wissen zum Können",

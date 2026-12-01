@@ -729,6 +729,46 @@
     neu(false);
   }
 
+  /* ---------- Muster, Link zur Werkstatt und Kurz-Vorschau am Handy ---------- */
+
+  /* Muster stehen nur einmal in der App: bei der Aufgabe in der Werkstatt. Fehlt die Werkstatt, entfallen Knopf und Link. */
+  function werkstattMuster(id) {
+    const p = (window.LERN_PLUGINS || []).find((x) => x.id === "werkstatt");
+    return (p && p.muster && p.muster(id)) || null;
+  }
+  const musterLeiste = (hinweis, knopf, aufgabe, linkText) => `<div class="hf-muster">${knopf ? `<button type="button" class="btn btn-soft" data-hf-muster>${icon("pencil")} Muster einsetzen</button>` : ""}${aufgabe ? `<a class="btn btn-ghost" href="#/werkstatt/${aufgabe}">${icon("book")} ${esc(linkText)}</a>` : ""}${knopf ? `<small>${esc(hinweis)}</small>` : ""}</div>`;
+  /* Alle Felder ersetzen. Steht schon etwas anderes drin, wird vorher gefragt. */
+  function musterKnopf(root, muster, danach) {
+    const b = $(root, "[data-hf-muster]");
+    if (!b || !muster) return;
+    b.addEventListener("click", () => {
+      const ziel = (i) => muster[i.dataset.f] || "";
+      const eigen = $$(root, "[data-f]").some((i) => i.value.trim() && i.value !== ziel(i) && !(i.tagName === "SELECT" && i.selectedIndex === 0));
+      if (eigen && !window.confirm("Du hast hier schon etwas eingetragen. Durch das Muster ersetzen?")) return;
+      $$(root, "[data-f]").forEach((i) => { i.value = ziel(i); });
+      danach();
+      toast("Muster eingesetzt");
+    });
+  }
+  /* Schmale Leiste über den Feldern, nur am Handy. Antippen springt zum Ergebnis, ein Knopf dort wieder zurück. */
+  function kurzVorschau(root, aus) {
+    const form = $(root, "form");
+    const leiste = document.createElement("button"), zurueck = document.createElement("button");
+    leiste.type = zurueck.type = "button";
+    leiste.className = "hf-kurz";
+    leiste.innerHTML = `<span><strong></strong><small></small></span><b>Ansehen ${icon("arrowRight")}</b>`;
+    zurueck.className = "btn btn-ghost hf-zurueck";
+    zurueck.textContent = "Zurück zu den Feldern";
+    form.prepend(leiste);
+    aus.after(zurueck);
+    aus.tabIndex = -1;
+    let letztes = null;
+    form.addEventListener("focusin", (e) => { if (e.target.matches("[data-f]")) letztes = e.target; });
+    leiste.addEventListener("click", () => { aus.focus({ preventScroll: true }); aus.scrollIntoView({ block: "start" }); });
+    zurueck.addEventListener("click", () => { const f = letztes || $(form, "[data-f]"); f.focus({ preventScroll: true }); f.closest(".hf-feld").scrollIntoView({ block: "center" }); });
+    return (oben, unten) => { $(leiste, "strong").textContent = oben; $(leiste, "small").textContent = unten; };
+  }
+
   /* ---------- Übersicht ---------- */
 
   let filterText = "";
@@ -911,8 +951,9 @@
 
   function seiteUtm() {
     const orte = [["andere", "Andere Website, QR-Code, Sonstiges"], ["email", "E-Mail oder Newsletter"], ["social", "Social Media"], ["ads", "Anzeige"], ["intern", "Auf der eigenen Website"]];
+    const MUSTER = { url: "https://beispiel.de/checkliste-aufhebungsvertrag", ort: "email", source: "newsletter", medium: "email", campaign: "checkliste-aufhebungsvertrag", content: "button-oben" };
     return {
-      html: `<div class="hf-zwei"><form class="card hf-form" novalidate>
+      html: `${musterLeiste("Ausgedachter Link einer Kanzlei im Newsletter.", true)}<div class="hf-zwei"><form class="card hf-form" novalidate>
         <div class="hf-filter" role="group" aria-label="Schnellstart">${UTM_VORLAGEN.map(([t], i) => `<button type="button" data-vorlage="${i}">${esc(t)}</button>`).join("")}</div>
         ${feld("url", "Zielseite", `type="url" inputmode="url" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://beispiel.de/checkliste"`)}
         <div class="hf-feld"><label for="hf-ort">Wo wird der Link stehen?</label><select id="hf-ort" data-f="ort">${orte.map(([k, t]) => `<option value="${k}">${esc(t)}</option>`).join("")}</select></div>
@@ -926,6 +967,7 @@
         <p class="hf-hinweis">Nur für Links von außen auf deine Website. Bei Google Ads übernimmt die automatische Tag-Kennzeichnung (gclid) diese Aufgabe meist selbst. Die Warnung zu personenbezogenen Daten erkennt typische Muster, aber nicht jeden Namen.</p>`,
       mount(root) {
         const aus = $(root, "[data-aus]"), kopie = $(root, "[data-kopie]"), letzte = $(root, "[data-letzte]");
+        const kurz = kurzVorschau(root, aus);
         let erg;
         const listeNeu = () => {
           const l = stand().utm;
@@ -940,6 +982,7 @@
           [["source", "Woher kommt der Besuch?"], ["medium", "Welche Art von Kanal?"], ["campaign", "Welche Aktion?"], ["content", ""], ["term", ""], ["id", ""]].forEach(([k, t]) => hilfe(root, k, w[k].trim() && w[k] !== erg.w[k] ? `Wird zu: ${erg.w[k]}` : t));
           const fertig = !!erg.link && !erg.fehlt;
           kopie.disabled = !fertig;
+          kurz(fertig ? erg.link : "Dein Link", erg.fehlerUrl ? "Bitte die Zielseite prüfen" : erg.warn.length ? plural(erg.warn.length, "Warnung", "Warnungen") : fertig ? "Fertig zum Kopieren" : "Noch nicht vollständig");
           setze(aus, `<h2>Dein Link</h2>${fertig ? `<p class="hf-link">${esc(erg.link)}</p>` : `<p class="hf-leer">${erg.fehlerUrl ? "Bitte die Zielseite prüfen." : "Zielseite, Quelle, Medium und Kampagne eintragen."}</p>`}${erg.warn.map((t) => box("fehler", t)).join("")}${erg.hinweise.map((t) => box("info", t)).join("")}`);
         };
         root.addEventListener("click", (e) => {
@@ -956,7 +999,9 @@
         $(root, "form").addEventListener("submit", (e) => e.preventDefault());
         listeNeu();
         lebendig(root, "utm", neu);
-        if (["content", "term", "id"].some((k) => werte(root)[k])) $(root, ".hf-mehr").open = true;
+        const mehrAuf = () => { if (["content", "term", "id"].some((k) => werte(root)[k])) $(root, ".hf-mehr").open = true; };
+        mehrAuf();
+        musterKnopf(root, MUSTER, () => { mehrAuf(); neu(true); });
       }
     };
   }
@@ -967,19 +1012,36 @@
 
   function seiteRsa() {
     const H = Array.from({ length: 15 }, (_, i) => `h${i}`), D = Array.from({ length: 4 }, (_, i) => `d${i}`);
+    const m = werkstattMuster("suchanzeige");
+    const MUSTER = m && { dom: "beispiel.de", p0: m["k.3.0"], p1: m["k.4.0"], ...Object.fromEntries([...H.map((k, i) => [k, m[`t.${i}.0`]]), ...D.map((k, i) => [k, m[`d.${i}.0`]])]) };
     return {
-      html: `<p class="hf-einleitung">Tipp: Mehrere Zeilen auf einmal einfügen verteilt sie auf die Felder. {KeyWord:Standardtext} zählt nur mit dem Standardtext.</p><div class="hf-zwei"><form class="card hf-form" novalidate>
-        <h2>Headlines (je 30 Zeichen)</h2>${H.map((k, i) => feld(k, `Headline ${i + 1}`, textAttr)).join("")}
+      html: `${musterLeiste("Ausgedachtes Kanzlei-Beispiel: Aufhebungsvertrag prüfen.", MUSTER, MUSTER && "suchanzeige", "So schreibt man gute Titel")}<p class="hf-einleitung">Tipp: Mehrere Zeilen auf einmal einfügen verteilt sie auf die Felder. {KeyWord:Standardtext} zählt nur mit dem Standardtext.</p><div class="hf-zwei"><form class="card hf-form" novalidate>
+        <h2>Headlines (je 30 Zeichen)</h2>${H.map((k, i) => feld(k, `Headline ${i + 1}`, textAttr)).join("")}<button type="button" class="btn btn-soft btn-wide hf-weitere" data-weitere></button>
         <h2>Beschreibungen (je 90 Zeichen)</h2>${D.map((k, i) => feld(k, `Beschreibung ${i + 1}`, textAttr)).join("")}
         <h2>Anzeige-URL</h2>${feld("dom", "Domain für die Vorschau", `${linkAttr} inputmode="url" placeholder="beispiel.de"`)}${feld("p0", "Pfad 1 (15 Zeichen)", linkAttr)}${feld("p1", "Pfad 2 (15 Zeichen)", linkAttr)}
         <div class="hf-knoepfe"><button type="button" class="btn btn-soft" data-kopie>${icon("hfKopie")} Alles kopieren</button>${leerKnopf()}</div></form>
         <div class="hf-spalte hf-klebt"><div class="card hf-ergebnis" data-aus></div><button type="button" class="btn btn-soft btn-wide" data-misch>${icon("shuffle")} Andere Kombination</button></div></div>`,
       mount(root) {
-        let dreh = 0;
-        const aus = $(root, "[data-aus]");
+        let dreh = 0, offen = 5;
+        const aus = $(root, "[data-aus]"), weitere = $(root, "[data-weitere]");
+        const kurz = kurzVorschau(root, aus);
+        /* Am Handy erst 5 Headlines. Gefüllte sind immer zu sehen, einmal gezeigte bleiben es. */
+        const felderZeigen = (w) => {
+          H.forEach((k, i) => { if (w[k].trim()) offen = Math.max(offen, i + 1); });
+          H.forEach((k, i) => $(root, `[data-f="${k}"]`).closest(".hf-feld").classList.toggle("hf-spaeter", i >= offen));
+          weitere.hidden = offen >= H.length;
+          weitere.textContent = `Weitere Headlines (${H.length - offen})`;
+        };
+        weitere.addEventListener("click", () => {
+          const erstes = H[offen];
+          offen = Math.min(H.length, offen + 5);
+          felderZeigen(werte(root));
+          $(root, `[data-f="${erstes}"]`).focus({ preventScroll: true });
+        });
         const neu = (speichern) => {
           const w = werte(root);
           if (speichern) merke("rsa", w);
+          felderZeigen(w);
           const probleme = [], hinweise = [];
           const zeig = (k, max, name) => { const n = rsaLaenge(w[k].trim()); hilfe(root, k, `${n} / ${max}${n > max ? `, ${n - max} zu viel` : ""}`, n > max ? "fehler" : ""); if (n > max) probleme.push(`${name} ist ${n - max} Zeichen zu lang.`); };
           H.forEach((k, i) => zeig(k, 30, `Headline ${i + 1}`));
@@ -1002,6 +1064,7 @@
           const dreiH = h.length ? Array.from({ length: Math.min(3, h.length) }, (_, i) => h[(i + dreh) % h.length]) : [];
           const zweiD = d.length ? Array.from({ length: Math.min(2, d.length) }, (_, i) => d[(i + dreh) % d.length]) : [];
           const dom = w.dom.trim().replace(/^https?:\/\//i, "").split("/")[0] || "beispiel.de";
+          kurz(dreiH.length ? dreiH.map(klar).join(" | ") : "Deine Headlines", `${plural(h.length, "Headline", "Headlines")}, ${plural(d.length, "Beschreibung", "Beschreibungen")}${probleme.length ? `, ${plural(probleme.length, "Problem", "Probleme")}` : ""}`);
           setze(aus, `<h2>Mögliche Kombination</h2><div class="hf-serp"><p class="hf-serp-url">Gesponsert · ${esc(dom)}${[w.p0, w.p1].filter((x) => x.trim()).map((x) => `/${esc(x.trim())}`).join("")}</p><p class="hf-serp-titel">${dreiH.length ? dreiH.map((x) => esc(klar(x))).join(" | ") : "Deine Headlines"}</p><p class="hf-serp-text">${zweiD.length ? zweiD.map((x) => esc(klar(x))).join(" ") : "Deine Beschreibungen"}</p></div><p class="hf-hinweis">${h.length} von 15 Headlines, ${d.length} von 4 Beschreibungen. Google kombiniert selbst und zeigt oft weniger Teile.</p>${probleme.map((t) => box("fehler", t)).join("")}${hinweise.map((t) => box("warn", t)).join("")}${h.length >= 3 && d.length >= 2 && !probleme.length ? box("ok", "Zeichenlimits und Grundregeln passen. Die Freigabe entscheidet Google.") : ""}`);
         };
         root.addEventListener("paste", (e) => {
@@ -1019,6 +1082,7 @@
         $(root, "[data-kopie]").addEventListener("click", () => { const w = werte(root); kopieren(["Headlines:", ...H.map((k) => w[k].trim()).filter(Boolean), "", "Beschreibungen:", ...D.map((k) => w[k].trim()).filter(Boolean), "", `Pfad: ${w.p0.trim()}/${w.p1.trim()}`].join("\n")); });
         $(root, "form").addEventListener("submit", (e) => e.preventDefault());
         lebendig(root, "rsa", neu);
+        musterKnopf(root, MUSTER, () => { dreh = 0; neu(true); });
       }
     };
   }
@@ -1042,11 +1106,14 @@
 
   function seiteSnippet() {
     const TF = "20px Arial, Helvetica, sans-serif", DF = "14px Arial, Helvetica, sans-serif", TM = 600, DM = 920;
+    const m = werkstattMuster("title-meta");
+    const MUSTER = m && { title: m["t.0.0"], desc: m["t.2.0"], url: `https://beispiel.de${m["t.4.0"]}`, key: m["v.0.0"] };
     return {
-      html: `<div class="hf-zwei"><form class="card hf-form" novalidate>${feld("title", "Title", textAttr)}<div class="hf-feld"><label for="hf-desc">Meta Description</label><textarea id="hf-desc" data-f="desc" rows="4" aria-describedby="hf-desc-h"></textarea><small id="hf-desc-h" class="hf-hilfe" data-h="desc"></small></div>${feld("url", "Adresse für die Vorschau", `type="url" inputmode="url" ${linkAttr.replace('type="text"', "")} placeholder="https://beispiel.de/ratgeber"`)}${feld("key", "Hauptkeyword (freiwillig)", textAttr)}<div class="hf-knoepfe">${leerKnopf()}</div></form><div class="card hf-ergebnis" data-aus></div></div>
+      html: `${musterLeiste("Ausgedachtes Beispiel: Produktseite für einen Kinderrucksack.", MUSTER, MUSTER && "title-meta", "So schreibt man gute Titles")}<div class="hf-zwei"><form class="card hf-form" novalidate>${feld("title", "Title", textAttr)}<div class="hf-feld"><label for="hf-desc">Meta Description</label><textarea id="hf-desc" data-f="desc" rows="4" aria-describedby="hf-desc-h"></textarea><small id="hf-desc-h" class="hf-hilfe" data-h="desc"></small></div>${feld("url", "Adresse für die Vorschau", `type="url" inputmode="url" ${linkAttr.replace('type="text"', "")} placeholder="https://beispiel.de/ratgeber"`)}${feld("key", "Hauptkeyword (freiwillig)", textAttr)}<div class="hf-knoepfe">${leerKnopf()}</div></form><div class="card hf-ergebnis" data-aus></div></div>
         <p class="hf-hinweis">Pixelbreiten sind Richtwerte (Title etwa ${TM} px, Description etwa ${DM} px am Desktop), gemessen mit einer ähnlichen Schrift. Google nennt keine festen Grenzen, kürzt je Gerät anders und schreibt Title oder Description manchmal selbst um.</p>`,
       mount(root) {
         const aus = $(root, "[data-aus]");
+        const kurz = kurzVorschau(root, aus);
         const neu = (speichern) => {
           const w = werte(root);
           if (speichern) merke("snippet", w);
@@ -1066,10 +1133,12 @@
           if (k && t && !foldText(esc(t)).includes(foldText(esc(k)))) tipps.push("Das Hauptkeyword fehlt im Title.");
           if (k && d && !foldText(esc(d)).includes(foldText(esc(k)))) tipps.push("Das Hauptkeyword fehlt in der Description (kein direkter Rankingfaktor, kann aber fett erscheinen).");
           if (t && d && t.toLowerCase() === d.toLowerCase()) tipps.push("Title und Description sind gleich.");
+          kurz(t || "Dein Title", `Title ${nt} Zeichen, Description ${nd} Zeichen${tipps.length ? `, ${plural(tipps.length, "Tipp", "Tipps")}` : ""}`);
           setze(aus, `<h2>Vorschau (Richtwert)</h2><div class="hf-serp"><p class="hf-serp-url">${esc(pfad)}</p><p class="hf-serp-titel">${esc(t ? kuerze(t, TF, TM) : "Dein Title")}</p><p class="hf-serp-text">${esc(d ? kuerze(d, DF, DM) : "Deine Meta Description")}</p></div><dl class="hf-werte is-klein"><div><dt>Title: ${nt} Zeichen, Richtwert 50–60</dt><dd>${leiste(pt, TM)}</dd></div><div><dt>Description: ${nd} Zeichen, Richtwert etwa 150</dt><dd>${leiste(pd, DM)}</dd></div></dl>${tipps.map((x) => box("warn", x)).join("")}${t && d && !tipps.length ? box("ok", "Länge passt nach Richtwert.") : ""}`);
         };
         $(root, "form").addEventListener("submit", (e) => e.preventDefault());
         lebendig(root, "snippet", neu);
+        musterKnopf(root, MUSTER, () => neu(true));
       }
     };
   }

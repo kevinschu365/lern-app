@@ -316,7 +316,7 @@ window.LERN_ANTWORTEN["m12"] = {
     ]
   },
   "Welche Sicherheitsmaßnahmen sind wichtig für WordPress? (Mehrfachauswahl)": {
-    richtig: ["Starke Passwörter","Regelmäßige Updates (Core, Plugins, Themes)","Backups durchführen","Sicherheits-Plugins (z.B. Wordfence, Akismet)","2-Faktor-Authentifizierung","Login-Versuche begrenzen"],
+    richtig: ["Starke Passwörter","Regelmäßige Updates (Core, Plugins, Themes)","Backups durchführen","Sicherheits-Plugins (z.B. Wordfence)","2-Faktor-Authentifizierung","Login-Versuche begrenzen"],
     falsch: [
 
     ]

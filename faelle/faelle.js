@@ -364,7 +364,7 @@
 
   /* ---------- 9 GA4 ---------- */
   FAELLE.push({
-    id: "ga4", titel: "GA4 meldet einen Absturz", branche: "Kanzlei", icon: "chart", color: "#ea580c", haupt: 0,
+    id: "ga4", titel: "GA4 meldet einen Absturz", branche: "Kanzlei", icon: "chart", color: "#c2410c", haupt: 0,
     kurz: "Die Conversions halbieren sich über Nacht. Läuft es wirklich schlechter?",
     ausgang: "In GA4 fallen die Anfragen der Kanzlei von 42 auf 18 im Monat. Die Partnerin will die Kampagnen stoppen. Vor drei Wochen gab es ein neues Cookie-Banner und ein neues Formular.",
     tabelle: { titel: "Vorher und nachher", spalten: ["Quelle", "Vormonat", "Dieser Monat"], zeilen: [
@@ -531,7 +531,7 @@
 
   /* ---------- 13 KI-Suche ---------- */
   FAELLE.push({
-    id: "ki-suche", titel: "Die KI antwortet, niemand klickt", branche: "Kanzlei", icon: "sparkle", color: "#0891b2", haupt: 0,
+    id: "ki-suche", titel: "Die KI antwortet, niemand klickt", branche: "Kanzlei", icon: "sparkle", color: "#0e7490", haupt: 0,
     kurz: "Mehr Impressionen, 40 % weniger Klicks. Was ist jetzt sinnvoll?",
     ausgang: "Die Ratgeber der Kanzlei werden bei Google öfter gezeigt als früher, aber seltener angeklickt. Über vielen Ergebnissen steht eine KI-Antwort. Die Leistungsseiten verlieren deutlich weniger.",
     tabelle: { titel: "Search Console im Vergleich", spalten: ["Bereich", "Impressionen vorher", "jetzt", "Klicks vorher", "jetzt", "CTR jetzt"], zeilen: [

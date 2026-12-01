@@ -1,8 +1,8 @@
 window.LERN_ANTWORTEN = window.LERN_ANTWORTEN || {};
 window.LERN_ANTWORTEN["m14"] = {
   "Welche Dateiformate werden für Fotos am häufigsten empfohlen?": {
-    richtig: ["JPEG universell, RAW für große Drucke"],
-    falsch: ["RAW fürs Web, JPEG für große Drucke", "GIF universell, PNG für große Drucke", "HEIF universell, WebP für große Drucke"]
+    richtig: ["JPEG universell, RAW zum Bearbeiten"],
+    falsch: ["RAW fürs Web, JPEG zum Bearbeiten", "GIF universell, PNG zum Bearbeiten", "TIFF fürs Web, WebP zum Bearbeiten"]
   },
   "In welchen Kameramodi können Sie Einstellungen selbst vornehmen?": {
     richtig: ["In den Modi M, S/Tv und A/Av"],
@@ -189,3 +189,6 @@ window.LERN_ANTWORTEN["m14"] = {
     falsch: ["Standard ist für die Druckerei, Print für den Bildschirm", "Standard enthält Vektoren, Print besteht aus Pixelbildern", "Standard ist einseitig, Print erlaubt mehrere Seiten"]
   }
 };
+
+/* Nachtrag 3.1: Erklärungen berichtigt */
+Object.assign(window.LERN_ANTWORTEN["m14"]["Welche Dateiformate werden für Fotos am häufigsten empfohlen?"], {"erklaerung":"JPEG wird fast überall angezeigt und eignet sich zum Weitergeben. RAW enthält die Sensordaten und lässt am meisten Spielraum bei der Bearbeitung. Gedruckt wird nicht direkt aus RAW: Das Bild wird zuerst entwickelt und zum Beispiel als TIFF oder JPEG in hoher Qualität ausgegeben."});

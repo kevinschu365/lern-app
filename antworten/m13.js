@@ -201,3 +201,7 @@ window.LERN_ANTWORTEN["m13"] = {
     falsch: ["Einfache Sprache folgt strengeren Regeln als Leichte Sprache", "Leichte Sprache richtet sich an Kinder, Einfache an Senioren", "Leichte Sprache gilt für gedruckte, Einfache für digitale Texte"]
   }
 };
+
+/* Nachtrag 3.1: Erklärungen berichtigt */
+Object.assign(window.LERN_ANTWORTEN["m13"]["Welche maximale Ladezeit ist entscheidend, um Nutzer nicht zu verlieren?"], {"erklaerung":"Als Richtwert gelten 3 Sekunden. Laut Google (September 2016, Daten mobiler Websites vom März 2016) werden 53 % der Besuche wahrscheinlich abgebrochen, wenn eine Seite länger als 3 Sekunden lädt."});
+Object.assign(window.LERN_ANTWORTEN["m13"]["Was sind \"Power Words\" im Copywriting?"], {"erklaerung":"Power Words sind emotional aufgeladen, aktivierend und motivierend. Beispiele: „exklusiv“, „jetzt“, „revolutionär“, „geheim“. Sie sollen zum Handeln anregen."});
