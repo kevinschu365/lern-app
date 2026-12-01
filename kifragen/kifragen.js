@@ -68,12 +68,9 @@
   }
 
   function sichere(d) {
-    saveJSON(KEY, d);
-    try {
-      return window.localStorage.getItem(KEY) === JSON.stringify(d);
-    } catch (error) {
-      return false;
-    }
+    const ok = saveJSON(KEY, d);
+    if (!ok) unsaved.delete(KEY); /* Meldung am Formular, der Text bleibt dort stehen */
+    return ok;
   }
 
   const neueId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
@@ -673,7 +670,7 @@
       if (!b) return;
       oeffne({
         titel: txt(b.titel),
-        verlaufTitel: `Rundum: ${txt(b.titel)}`,
+        verlaufTitel: `Fachgebiet: ${txt(b.titel)}`,
         modi: rundumModi(b),
         start: d.kifragenRundum,
         wert: feynman.get(b.id) || "",

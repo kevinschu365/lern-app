@@ -3,7 +3,7 @@
 Persönliche Lern-App (statisch, läuft auf GitHub Pages und auf dem iPhone).
 
 - **Startseite:** große Karten, eine pro Thema
-- **Weiterbildung 2025 Ecomex:** 18 Module mit Quiz, Karteikarten, Übungen, Lerntipps, Zufallsmodus und Prüfungsmodus
+- **Weiterbildung 2025 Ecomex:** 18 Module als Lernweg in vier Schritten (verstehen, merken, prüfen, anwenden), Zufallsmodus und Prüfungsmodus
 - **Themen-Bereiche** (z. B. SEO-Tutorial 2026): Audio, Kurzvideo, Videoübersicht, Präsentation, Mindmap, Lernkarten, Quiz, Datentabelle, Berichte
 
 ## Lokal starten

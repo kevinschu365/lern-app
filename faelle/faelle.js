@@ -875,7 +875,7 @@
               const b = (window.LERN_RUNDUM || []).find((r) => r.id === id);
               return b ? `<a class="chip" href="#/rundum/${id}">${esc(b.titel)}</a>` : "";
             }).join("")}</div></section>
-            <div class="fa-knoepfe"><button class="btn btn-primary" type="button" data-fa="neu">${icon("shuffle")} Noch einmal spielen</button><a class="btn btn-soft" href="#/faelle">Andere Fälle</a></div>${hinweisHtml(f)}`;
+            <div class="fa-knoepfe">${wegKnopf()}<button class="btn ${wegModul() ? "btn-soft" : "btn-primary"}" type="button" data-fa="neu">${icon("shuffle")} Noch einmal spielen</button><a class="btn btn-soft" href="#/faelle">Andere Fälle</a></div>${hinweisHtml(f)}`;
         };
 
         const abschliessen = () => {
@@ -955,6 +955,11 @@
   window.LERN_PLUGINS.push({
     id: "faelle",
     route: "faelle",
+    uebung: (id) => {
+      const f = fallVon(id);
+      const s = f && status(f);
+      return f ? { titel: f.titel, href: `#/faelle/${f.id}`, fertig: s.geloest, begonnen: s.geloest || s.laeuft } : null;
+    },
     view: (teile) => {
       if (!teile[0]) return uebersicht();
       const f = fallVon(teile[0]);

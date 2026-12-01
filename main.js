@@ -7,12 +7,18 @@
      #/                                  Startseite mit Themen-Karten
      #/weiterbildung                     Weiterbildung 2025 Ecomex
      #/weiterbildung/module              Modulübersicht
-     #/weiterbildung/modul/<id>/<tab>    Modul (quiz | karten | uebungen | tipps)
+     #/weiterbildung/modul/<id>          Modul als Lernweg
+     #/weiterbildung/modul/<id>/<teil>   begriffe | pruefen (Runden), quiz | karten | training | uebungen | tipps
      #/weiterbildung/zufall              Zufallsmodus
      #/weiterbildung/pruefung            Prüfungsmodus
      #/lernen, #/anwenden, #/nachschlagen  Bereiche der Leiste unten
      #/plan, #/ausgesetzt                Lernplan, ausgesetzte Karten
-     #/rundum[/<id>]                     Online-Marketing rundum (rundum/rundum.js)
+     #/statistik                         Fortschritt
+     #/einstellungen                     Sichern & Einstellungen (früher #/statistik/sicherung)
+     #/fokus                             Fokus-Timer
+     #/rundum[/<id>]                     Fachgebiete (rundum/rundum.js)
+     #/begriffe[/<filter>]               Begriffe, ein Begriff: #/verknuepfung/<begriff> (verknuepfung.js)
+     #/formeln[/anleitungen]             Formeln & Anleitungen (rundum/rundum.js)
      #/thema/<id>                        Themen-Bereich (z. B. SEO-Tutorial)
      #/thema/<id>/<bereich>              Audio, Video, Quiz, Lernkarten, ...
    ========================================================================== */
@@ -66,6 +72,11 @@ document.addEventListener("click", (event) => {
     if (!m.contains(event.target) || event.target.closest(".more-menu button")) m.open = false;
   });
 });
+
+/* Was nicht gespeichert werden konnte (Speicher voll oder gesperrt), bleibt bis zum Schließen hier.
+   So rechnet die App damit weiter und die Sicherung enthält es. Muss vor dem ersten loadJSON stehen:
+   Sonst scheitert das Laden still, und der leere Stand überschreibt später den echten. */
+const unsaved = new Map();
 
 const wbModules = window.modules || [];
 const themen = (window.LERN_THEMEN || []).filter((t) => t && t.id && t.titel);
@@ -157,7 +168,7 @@ function esc(value) {
 
 function loadJSON(key, fallback) {
   try {
-    const raw = window.localStorage.getItem(key);
+    const raw = unsaved.has(key) ? unsaved.get(key) : window.localStorage.getItem(key);
     return raw ? JSON.parse(raw) : fallback;
   } catch (error) {
     return fallback;
@@ -167,13 +178,43 @@ function loadJSON(key, fallback) {
 /* Nach dem Einspielen einer Sicherung bis zum Neuladen nichts mehr schreiben. */
 let storageLocked = false;
 
+/* true = wirklich gespeichert */
 function saveJSON(key, value) {
-  if (storageLocked) return;
-  try {
-    window.localStorage.setItem(key, JSON.stringify(value));
-  } catch (error) {
-    /* Speicher nicht verfügbar (z. B. privater Modus) – App läuft trotzdem. */
-  }
+  if (storageLocked) return false;
+  unsaved.set(key, JSON.stringify(value));
+  flushUnsaved();
+  return !unsaved.has(key);
+}
+
+function flushUnsaved() {
+  [...unsaved].forEach(([k, text]) => {
+    try {
+      window.localStorage.setItem(k, text);
+      unsaved.delete(k);
+    } catch (error) {
+      /* bleibt vorgemerkt, die App läuft weiter */
+    }
+  });
+  if (unsaved.size) showStorageAlert();
+  else document.querySelector(".storage-alert")?.remove();
+}
+
+/* Einmal je Sitzung: Es wird gerade nichts gespeichert. */
+let storageAlertShown = false;
+function showStorageAlert() {
+  if (storageAlertShown) return;
+  storageAlertShown = true;
+  const el = document.createElement("div");
+  el.className = "storage-alert";
+  el.setAttribute("role", "alert");
+  el.innerHTML = `
+    <strong>Dein Lernstand wird gerade nicht gespeichert.</strong>
+    <p>Der Speicher ist voll oder gesperrt. Neues geht verloren, sobald du die App schließt. Speichere jetzt eine Sicherung.</p>
+    <div><a class="btn btn-primary" href="#/einstellungen">Zur Sicherung</a><button class="btn btn-soft" type="button">Schließen</button></div>`;
+  el.addEventListener("click", (event) => {
+    if (event.target.closest("a, button")) el.remove();
+  });
+  document.body.appendChild(el);
 }
 
 function shuffle(items) {
@@ -405,6 +446,79 @@ function cardId(card) {
   return `c${hashText((window.LERN_KARTEN_ALT || {})[key] || key)}`;
 }
 
+/* ---------- Gleiche Karten: ein gemeinsamer Lernstand ----------
+   antworten/karten.js nennt Karten, die dasselbe bedeuten: [Hauptkarte, Zwillinge …]. Der gemeinsame Stand wird
+   beim Lesen aus den einzelnen Einträgen abgeleitet. Im Speicher wird nichts zusammengeführt oder gelöscht, deshalb
+   gilt die Regel auch nach dem Einspielen einer alten Sicherung und beliebig oft mit demselben Ergebnis.
+   Im Zweifel früher wiederholen: niedrigstes Fach, frühester Termin. */
+
+const cardGroups = new Map();
+(Array.isArray(window.LERN_KARTEN_GLEICH) ? window.LERN_KARTEN_GLEICH : []).forEach((ids) => ids.forEach((id) => cardGroups.set(id, ids)));
+
+const groupIds = (id) => cardGroups.get(id) || [id];
+const mainId = (id) => groupIds(id)[0];
+
+/* Lernstand einer Frage oder Karte, bei gleichen Karten der gemeinsame. */
+function srsOf(id) {
+  const ids = cardGroups.get(id);
+  if (!ids) return srs[id];
+  const list = ids.map((x) => srs[x]).filter(Boolean);
+  if (list.length < 2) return list[0];
+  const least = (key) => list.map((e) => e[key]).filter(Boolean).sort()[0];
+  return { box: Math.min(...list.map((e) => e.box || 1)), due: least("due"), n: Math.max(...list.map((e) => e.n || 0)), first: least("first") };
+}
+
+/* Gewusst: mindestens eine Karte der Gruppe ist gewusst und keine gelernte ist es nicht. */
+function isKnown(id) {
+  const ids = groupIds(id);
+  return ids.some((x) => knownCards.has(x)) && !ids.some((x) => srs[x] && !knownCards.has(x));
+}
+
+function knownCount() {
+  return [...new Set([...knownCards].map(mainId))].filter(isKnown).length;
+}
+
+/* Hierhin wird geschrieben: bewertete Karte, Hauptkarte und alle mit eigenem Eintrag. So haben danach alle
+   denselben Stand, auch wenn später wieder eine ältere App-Version damit rechnet. */
+function writeIds(id) {
+  return groupIds(id).filter((x) => x === id || x === mainId(id) || srs[x]);
+}
+
+/* Eine Karte bewerten. */
+function rateCard(id, rating) {
+  const known = isKnown(id);
+  const paused = loadPaused()[id];
+  const ids = writeIds(id);
+  srsRate(id, rating);
+  if (rating >= 3 || (rating === 2 && known)) ids.forEach((x) => knownCards.add(x));
+  if (rating === 1) groupIds(id).forEach((x) => knownCards.delete(x));
+  saveJSON(KNOWN_KEY, [...knownCards]);
+  /* Ausgesetzt bleibt ausgesetzt, auch wenn gerade ein Eintrag dazugekommen ist. */
+  if (paused && cardGroups.has(id)) saveJSON(PAUSED_KEY, { ...Object.fromEntries(ids.map((x) => [x, paused])), ...savedPaused() });
+}
+
+/* Alle Karten zum Lernen, gleiche nur einmal. Es vertritt die eigene oder gemerkte Karte, sonst die Hauptkarte.
+   `gruppen` nennt alle Bereiche, in denen sie vorkommt. */
+function studyCards() {
+  const list = uniqueBy(allCards(), cardId);
+  const groups = new Map();
+  list.forEach((c) => {
+    const key = mainId(cardId(c));
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(c);
+  });
+  return [...groups].map(([key, same]) => {
+    if (same.length === 1) return same[0];
+    const shown = same.find((c) => c.eigen) || same.find((c) => cardId(c) === key) || same[0];
+    return { ...shown, gruppen: [...new Set(same.map((c) => c.gruppe))] };
+  });
+}
+
+/* Liegt eine Karte oder Frage im gewählten Schwerpunkt? */
+function inFocus(plan) {
+  return (x) => !plan.schwerpunkt.length || (x.gruppen || [x.gruppe]).some((g) => plan.schwerpunkt.includes(g));
+}
+
 function recordAnswer(q, correct, confidence = "") {
   if (!q || q.type === "open") return null;
   trackActivity("frage", correct);
@@ -525,9 +639,15 @@ function allCards() {
   );
   ownCards().forEach((c) => list.push({ front: esc(c.front), back: esc(c.back), gruppe: "eigene", eigen: true, label: "Meine Karten", color: "#0f766e", href: "#/eigene" }));
   const starred = starredTerms();
-  glossaryEntries().filter((e) => starred.has(e.id)).forEach((e) => list.push({ ...termToCard(e), gruppe: e.gruppe, eigen: true, label: "Meine Begriffe" }));
+  const starredCards = new Set();
+  glossaryEntries().filter((e) => starred.has(e.id)).forEach((e) => {
+    const card = { ...termToCard(e), gruppe: e.gruppe, eigen: true, label: "Gemerkte Begriffe" };
+    starredCards.add(cardId(card));
+    list.push(card);
+  });
   /* Rundum-Karten erst, wenn sie einmal gelernt wurden */
   rundumAllCards().filter((c) => srs[cardId(c)]).forEach((c) => list.push(c));
+  list.push(...learnedCoreTerms().filter((c) => !starredCards.has(cardId(c))));
   return list;
 }
 
@@ -580,22 +700,23 @@ function ensureSrsMigrated() {
 }
 
 function isDue(id) {
-  const e = srs[id];
+  const e = srsOf(id);
   return !e || e.due <= todayStr();
 }
 
 function isDueReview(id) {
-  const e = srs[id];
+  const e = srsOf(id);
   return !!e && e.due <= todayStr();
 }
 
 function nextBox(id, rating) {
-  const box = (srs[id] && srs[id].box) || 0;
+  const now = srsOf(id);
+  const box = (now && now.box) || 0;
   if (rating === 1) return 1;
   if (rating === 2) return Math.max(1, box);
   /* Die langen Abstände (ab Fach 6) gibt es nur für echte Wiederholungen am Fälligkeitstag,
      nicht für mehrfaches Üben am selben Tag. */
-  const max = !srs[id] || isDueReview(id) ? SRS_MAX_BOX : Math.max(5, Math.min(box, SRS_MAX_BOX));
+  const max = !now || isDueReview(id) ? SRS_MAX_BOX : Math.max(5, Math.min(box, SRS_MAX_BOX));
   return Math.min(max, box + (rating === 3 ? 1 : 2));
 }
 
@@ -607,10 +728,11 @@ function previewDays(id, rating) {
 
 function srsRate(id, rating, overrideDays = null) {
   noteRated(id, isDueReview(id));
-  const e = srs[id] || {};
+  const e = srsOf(id) || {};
   const box = nextBox(id, rating);
   const days = overrideDays !== null ? overrideDays : previewDays(id, rating);
-  srs[id] = { box, due: addDays(days), n: (e.n || 0) + 1, first: e.first || todayStr() };
+  const next = { box, due: addDays(days), n: (e.n || 0) + 1, first: e.first || todayStr() };
+  writeIds(id).forEach((x) => (srs[x] = { ...next }));
   saveJSON(SRS_KEY, srs);
 }
 
@@ -622,7 +744,7 @@ function daysLabel(n) {
 }
 
 function nextDueLabel(ids) {
-  const dates = ids.map((id) => srs[id] && srs[id].due).filter(Boolean).sort();
+  const dates = ids.map((id) => (srsOf(id) || {}).due).filter(Boolean).sort();
   const next = dates.find((d) => d > todayStr());
   if (!next) return "";
   const diff = Math.round((new Date(`${next}T12:00:00`) - new Date(`${todayStr()}T12:00:00`)) / 86400000);
@@ -631,7 +753,8 @@ function nextDueLabel(ids) {
 
 function introducedToday(prefix) {
   const today = todayStr();
-  return Object.entries(srs).filter(([id, e]) => id.startsWith(prefix) && e.first === today).length;
+  const ids = Object.keys(srs).filter((id) => id.startsWith(prefix) && srs[id].first === today);
+  return [...new Set(ids.map(mainId))].filter((id) => srsOf(id).first === today).length;
 }
 
 /* ---------- Lernplan: Schwerpunkt, Grenzen, Aufholen, ausgesetzte Karten ----------
@@ -674,17 +797,42 @@ function savePlan(patch) {
   saveJSON(PLAN_KEY, { ...loadPlan(), ...patch });
 }
 
-function loadPaused() {
+function savedPaused() {
   const p = loadJSON(PAUSED_KEY, {});
   return isPlainObject(p) ? p : {};
 }
 
-function setPaused(card, on) {
-  const list = loadPaused();
-  const id = cardId(card);
-  if (on) list[id] = { tag: todayStr(), vorne: card.front, quelle: card.label || "" };
-  else delete list[id];
+/* Ausgesetzte Karten nach ID. Gleiche Karten gelten nur gemeinsam als ausgesetzt, und nur, wenn es eindeutig ist:
+   Jede davon, die schon gelernt wurde, ist ausgesetzt. Sonst bleibt die Karte im Programm. */
+function loadPaused() {
+  const saved = savedPaused();
+  const list = {};
+  Object.entries(saved).forEach(([id, e]) => {
+    const ids = groupIds(id);
+    if (ids.every((x) => !srs[x] || saved[x])) ids.forEach((x) => (list[x] = saved[x] || list[x] || e));
+  });
+  return list;
+}
+
+/* Für Liste und Zähler: gleiche Karten nur einmal. */
+function pausedEntries() {
+  return uniqueBy(Object.entries(loadPaused()), ([id]) => mainId(id));
+}
+
+function unpause(id) {
+  const list = savedPaused();
+  groupIds(id).forEach((x) => delete list[x]);
   saveJSON(PAUSED_KEY, list);
+}
+
+function setPaused(card, on) {
+  const id = cardId(card);
+  if (on) {
+    const entry = { tag: todayStr(), vorne: card.front, quelle: card.label || "" };
+    const list = savedPaused();
+    writeIds(id).forEach((x) => (list[x] = list[x] || entry));
+    saveJSON(PAUSED_KEY, list);
+  } else unpause(id);
   updateAppBadgeSoon();
 }
 
@@ -697,8 +845,16 @@ function loadDay() {
 
 function noteRated(id, wasDue) {
   const d = loadDay();
-  d.w[id] = wasDue || d.w[id] === 1 ? 1 : 2;
+  const key = mainId(id);
+  d.w[key] = wasDue || d.w[key] === 1 ? 1 : 2;
   saveJSON(DAY_KEY, d);
+}
+
+/* Was heute bewertet wurde, gleiche Karten zusammen (auch aus Einträgen von vor 3.2). */
+function ratedToday(day) {
+  const w = {};
+  Object.entries(day.w).forEach(([id, v]) => (w[mainId(id)] = v === 1 || w[mainId(id)] === 1 ? 1 : 2));
+  return w;
 }
 
 /* Alles, was sich als Schwerpunkt wählen lässt. Die Schlüssel stehen als `gruppe` an Karten und Fragen. */
@@ -716,16 +872,13 @@ function focusName(keys) {
   return names.length > 2 ? `${names.slice(0, 2).join(", ")} und ${names.length - 2} weitere` : names.join(" und ");
 }
 
-/* ---------- Gleiche Vorderseite ----------
-   Von Karten mit gleicher Vorderseite wird immer nur eine als neu angeboten.
-   Sagt die Rückseite (fast) dasselbe, reicht eine Karte. Sagt sie etwas anderes
-   (z. B. Bounce Rate bei Websites und bei E-Mails), kommt die zweite später dran,
-   sobald die erste in Fach 3 ist. Eigene und gemerkte Karten gehen nie verloren. */
+/* ---------- Gleiche Vorderseite, anderer Inhalt ----------
+   Z. B. Bounce Rate bei Websites und bei E-Mails. Von diesen Karten wird immer nur eine als neu
+   angeboten, die nächste erst, wenn die erste in Fach 3 ist. Eigene und gemerkte Karten warten nicht.
+   Karten mit gleichem Inhalt sind hier schon zusammengelegt (studyCards). */
 
-const TWIN_SIMILAR = 0.55;
-const TWIN_BOX = 3;
+const NEXT_FRONT_BOX = 3;
 const frontKeys = new Map();
-const backWords = new Map();
 
 function frontKey(card) {
   let key = frontKeys.get(card.front);
@@ -736,25 +889,7 @@ function frontKey(card) {
   return key;
 }
 
-function wordsOfBack(card) {
-  let words = backWords.get(card.back);
-  if (!words) {
-    words = new Set(foldText(card.back).replace(/[^a-z0-9]+/g, " ").split(" ").filter((w) => w.length > 3).map((w) => w.slice(0, 7)));
-    backWords.set(card.back, words);
-  }
-  return words;
-}
-
-function sameMeaning(a, b) {
-  if (a.back === b.back) return true;
-  const x = wordsOfBack(a);
-  const y = wordsOfBack(b);
-  const min = Math.min(x.size, y.size);
-  if (min < 3) return false;
-  return [...x].filter((w) => y.has(w)).length / min >= TWIN_SIMILAR;
-}
-
-/* Neue Karten: jetzt anbieten (now), später (later), gleichbedeutend mit einer anderen (same). */
+/* Neue Karten: jetzt anbieten (now) oder später (later). */
 function newCardPool(cards, inScope, paused) {
   const groups = new Map();
   cards.forEach((c) => {
@@ -762,18 +897,12 @@ function newCardPool(cards, inScope, paused) {
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(c);
   });
-  const pool = { now: [], later: [], same: [], chain: 0 };
+  const pool = { now: [], later: [], chain: 0 };
   groups.forEach((list) => {
-    const known = list.filter((c) => srs[cardId(c)] || paused[cardId(c)]);
-    const fresh = list.filter((c) => inScope(c) && !srs[cardId(c)] && !paused[cardId(c)]).sort((a, b) => !!b.eigen - !!a.eigen);
-    const kept = [];
+    const fresh = list.filter((c) => inScope(c) && !srsOf(cardId(c)) && !paused[cardId(c)]).sort((a, b) => !!b.eigen - !!a.eigen);
+    const open = list.some((c) => srsOf(cardId(c)) && !paused[cardId(c)] && srsOf(cardId(c)).box < NEXT_FRONT_BOX);
     const before = pool.later.length;
-    fresh.forEach((c) => {
-      if (!c.eigen && [...known, ...kept].some((k) => sameMeaning(c, k))) return pool.same.push(c);
-      const waiting = !c.eigen && known.some((k) => srs[cardId(k)] && !paused[cardId(k)] && srs[cardId(k)].box < TWIN_BOX);
-      (kept.length || waiting ? pool.later : pool.now).push(c);
-      return kept.push(c);
-    });
+    fresh.forEach((c, i) => (i || (open && !c.eigen) ? pool.later : pool.now).push(c));
     /* So viele Karten derselben Vorderseite müssen nacheinander warten. */
     pool.chain = Math.max(pool.chain, pool.later.length - before);
   });
@@ -798,7 +927,7 @@ function pickNew(list, idOf, limit, allowed) {
   list.forEach((item) => {
     const g = groups.get(item.label) || { seen: 0, total: 0, fresh: [] };
     g.total += 1;
-    if (srs[idOf(item)]) g.seen += 1;
+    if (srsOf(idOf(item))) g.seen += 1;
     else if (allowed(item)) g.fresh.push(item);
     groups.set(item.label, g);
   });
@@ -841,19 +970,21 @@ function buildTodaySession() {
   const paused = loadPaused();
   const day = loadDay();
   const today = todayStr();
+  const rated = ratedToday(day);
   const qId = (e) => questionId(e.q);
-  const inScope = (x) => !plan.schwerpunkt.length || plan.schwerpunkt.includes(x.gruppe);
+  const cId = (c) => mainId(cardId(c));
+  const inScope = inFocus(plan);
 
-  const everyCard = uniqueBy(allCards(), cardId);
+  const everyCard = studyCards();
   const cards = everyCard.filter((c) => !paused[cardId(c)]);
   const closed = uniqueBy(allQuestions().filter((e) => e.q.type !== "open"), qId);
 
   /* Nie zwei Karten mit gleicher Vorderseite in einer Runde oder am selben Tag. */
-  const ratedFronts = new Set(everyCard.filter((c) => day.w[cardId(c)]).map(frontKey));
+  const ratedFronts = new Set(everyCard.filter((c) => rated[cId(c)]).map(frontKey));
   const usedFronts = new Set();
   const takeFront = (c) => {
     const key = frontKey(c);
-    if (usedFronts.has(key) || (ratedFronts.has(key) && !day.w[cardId(c)])) return false;
+    if (usedFronts.has(key) || (ratedFronts.has(key) && !rated[cId(c)])) return false;
     usedFronts.add(key);
     return true;
   };
@@ -865,8 +996,8 @@ function buildTodaySession() {
   const dueQuestionsAll = closed.filter((e) => isDueReview(qId(e)) && !blocked.has(qId(e)));
   const dueTotal = dueCardsAll.length + dueQuestionsAll.length;
 
-  const stillDue = new Set([...dueCardsAll.map(cardId), ...dueQuestionsAll.map(qId)]);
-  const doneToday = Object.keys(day.w).filter((id) => day.w[id] === 1 && !stillDue.has(id)).length;
+  const stillDue = new Set([...dueCardsAll.map(cId), ...dueQuestionsAll.map(qId)]);
+  const doneToday = Object.keys(rated).filter((id) => rated[id] === 1 && !stillDue.has(id)).length;
   const catchUp = catchUpRunning(plan, dueTotal + doneToday);
 
   let dueCards;
@@ -877,23 +1008,23 @@ function buildTodaySession() {
   if (catchUp) {
     /* Tage überfällig plus Zuschläge für Fehler, wacklige Karten, Eigenes und den Schwerpunkt. */
     const score = (x, id) =>
-      daysBetween(srs[id].due, today) + (mistakes.includes(id) ? 14 : 0) + (srs[id].box <= 2 ? 7 : 0) + (x.eigen || (plan.schwerpunkt.length && inScope(x)) ? 7 : 0);
+      daysBetween(srsOf(id).due, today) + (mistakes.includes(id) ? 14 : 0) + (srsOf(id).box <= 2 ? 7 : 0) + (x.eigen || (plan.schwerpunkt.length && inScope(x)) ? 7 : 0);
     /* Heute schon Angefangenes („Nochmal“) zuerst, es gehört zur Menge von heute. */
     const queue = [
-      ...dueCardsAll.map((c) => ({ c, id: cardId(c), score: score(c, cardId(c)) })),
+      ...dueCardsAll.map((c) => ({ c, id: cId(c), score: score(c, cId(c)) })),
       ...dueQuestionsAll.map((e) => ({ e, id: qId(e), score: score(e, qId(e)) }))
-    ].sort((a, b) => !!day.w[b.id] - !!day.w[a.id] || b.score - a.score);
+    ].sort((a, b) => !!rated[b.id] - !!rated[a.id] || b.score - a.score);
     const room = Math.max(0, plan.aufholMenge + day.extra - doneToday);
     const picked = [];
     queue.forEach((x) => {
       if (x.c && !takeFront(x.c)) held += 1;
-      else if (picked.length < room || day.w[x.id] === 1) picked.push(x);
+      else if (picked.length < room || rated[x.id] === 1) picked.push(x);
     });
     dueCards = picked.filter((x) => x.c).map((x) => x.c);
     questions = picked.filter((x) => x.e).map((x) => x.e);
   } else {
-    const byDue = (idOf) => (a, b) => srs[idOf(a)].due.localeCompare(srs[idOf(b)].due);
-    const open = shuffle(dueCardsAll).sort(byDue(cardId)).filter(takeFront);
+    const byDue = (idOf) => (a, b) => srsOf(idOf(a)).due.localeCompare(srsOf(idOf(b)).due);
+    const open = shuffle(dueCardsAll).sort(byDue(cId)).filter(takeFront);
     held = dueCardsAll.length - open.length;
     dueCards = shuffle(open.slice(0, DUE_CARDS_PER_ROUND));
     const mistakeQs = openMistakes.filter((e) => !blocked.has(qId(e))).slice(0, 5);
@@ -914,7 +1045,7 @@ function buildTodaySession() {
   }
 
   const cardList = [...dueCards, ...newCards];
-  const picked = new Set([...cardList.map(cardId), ...questions.map(qId)]);
+  const picked = new Set([...cardList.map(cId), ...questions.map(qId)]);
   return {
     cards: cardList,
     questions,
@@ -931,8 +1062,8 @@ function buildTodaySession() {
 
 function planForecast(plan) {
   ensureSrsMigrated();
-  const inScope = (x) => !plan.schwerpunkt.length || plan.schwerpunkt.includes(x.gruppe);
-  const pool = newCardPool(uniqueBy(allCards(), cardId), inScope, loadPaused());
+  const inScope = inFocus(plan);
+  const pool = newCardPool(studyCards(), inScope, loadPaused());
   const questions = uniqueBy(allQuestions().filter((e) => e.q.type !== "open" && inScope(e)), (e) => questionId(e.q)).filter((e) => !srs[questionId(e.q)]).length;
   const days = (n, perDay, prefix) => {
     if (!n) return 0;
@@ -944,7 +1075,7 @@ function planForecast(plan) {
   /* Bis eine Karte in Fach 3 ist und die nächste mit gleicher Vorderseite kommt, vergehen etwa 7 Tage. */
   const cardDays = Math.max(days(cards, plan.neueKarten, "c"), days(pool.now.length, plan.neueKarten, "c") + 7 * pool.chain);
   const questionDays = days(questions, plan.neueFragen, "q");
-  return { cards, later: pool.later.length, same: pool.same.length, questions, cardDays, questionDays, days: Math.max(cardDays, questionDays) };
+  return { cards, later: pool.later.length, questions, cardDays, questionDays, days: Math.max(cardDays, questionDays) };
 }
 
 /* Anteil der Tage, an denen in den letzten 14 Tagen gelernt wurde. null = zu wenig Daten. */
@@ -981,9 +1112,8 @@ function forecastText(plan) {
   const extra = [
     "Danach brauchen die letzten noch etwa zwei Wochen Wiederholungen, bis sie sitzen. Fällige Wiederholungen aus allen Themen kommen täglich dazu.",
     f.later
-      ? `${plural(f.later, "Karte teilt", "Karten teilen")} die Vorderseite mit einer anderen, ${f.later === 1 ? "hat aber eine andere Rückseite und kommt" : "haben aber eine andere Rückseite und kommen"} erst später dran. Das ist eingerechnet.`
-      : "",
-    f.same ? `${plural(f.same, "Karte", "Karten")} mit gleicher Vorderseite und gleichem Inhalt ${f.same === 1 ? "wird" : "werden"} nicht extra als neu angeboten. In den Modulen bleiben alle sichtbar.` : "",
+      ? `Gleiche Karten zählen nur einmal. ${f.later === 1 ? "Eine Karte heißt wie eine andere, hat aber einen eigenen Inhalt und kommt" : `${f.later} Karten heißen wie eine andere, haben aber einen eigenen Inhalt und kommen`} etwas später.`
+      : "Gleiche Karten zählen nur einmal.",
     plan.aufholSeit ? "Solange du aufholst, kommt nichts Neues dazu. Die Rechnung beginnt erst danach." : ""
   ];
   return `${focus ? "Dieser Schwerpunkt" : "Alle Module und Themen"}: noch ${plural(f.cards, "neue Karte", "neue Karten")} und ${plural(f.questions, "neue Frage", "neue Fragen")}. ${parts}.<br />${main}<small>${extra.filter(Boolean).join(" ")}</small>`;
@@ -993,10 +1123,10 @@ function forecastText(plan) {
 function catchUpDays(s) {
   const paused = loadPaused();
   const ids = new Set([
-    ...allCards().map(cardId).filter((id) => !paused[id]),
+    ...studyCards().map(cardId).filter((id) => !paused[id]),
     ...allQuestions().filter((e) => e.q.type !== "open").map((e) => questionId(e.q))
   ]);
-  const list = [...ids].filter((id) => srs[id]).map((id) => ({ at: daysBetween(todayStr(), srs[id].due), box: srs[id].box || 1 }));
+  const list = [...ids].map(srsOf).filter(Boolean).map((e) => ({ at: daysBetween(todayStr(), e.due), box: e.box || 1 }));
   for (let d = 0; d < 180; d += 1) {
     const due = list.filter((x) => x.at <= d).sort((a, b) => a.at - b.at);
     if (d && due.length <= s.plan.aufholMenge) return d;
@@ -1129,7 +1259,7 @@ function viewPlan() {
         <button class="icon-btn" type="button" data-step-by="${step}" data-step-for="${key}" aria-label="${label}: mehr">${icon("plus")}</button>
       </span>
     </div>`;
-  const pausedCount = Object.keys(loadPaused()).length;
+  const pausedCount = pausedEntries().length;
   const chip = (attr, label, on) => `<button class="chip ${on ? "is-active" : ""}" type="button" ${attr} aria-pressed="${on}">${label}</button>`;
   return {
     title: "Lernplan",
@@ -1211,7 +1341,7 @@ function viewPlan() {
 }
 
 function viewPaused() {
-  const list = Object.entries(loadPaused())
+  const list = pausedEntries()
     .map(([id, e]) => ({ id, ...(isPlainObject(e) ? e : {}) }))
     .sort((a, b) => String(b.tag || "").localeCompare(String(a.tag || "")));
   const sub = (e) => [decodeText(e.quelle), isDay(e.tag) ? `ausgesetzt am ${new Date(`${e.tag}T12:00:00`).toLocaleDateString("de-DE")}` : ""].filter(Boolean).join(" · ");
@@ -1231,9 +1361,7 @@ function viewPaused() {
     mount(root) {
       root.querySelectorAll("[data-unpause]").forEach((btn) =>
         btn.addEventListener("click", () => {
-          const now = loadPaused();
-          delete now[btn.dataset.unpause];
-          saveJSON(PAUSED_KEY, now);
+          unpause(btn.dataset.unpause);
           updateAppBadgeSoon();
           render();
           toast("Karte ist wieder dabei");
@@ -1277,7 +1405,7 @@ function viewToday() {
       const finish = () => {
         setRun(false);
         root.querySelector("#todayNotes").innerHTML = todayNotes(buildTodaySession());
-        checkBadgesSoon();
+        checkBadgesSoon(true);
       };
       const show = (step) => {
         stopSpeaking();
@@ -1326,16 +1454,58 @@ function viewToday() {
    Router
    ========================================================================== */
 
-function currentRoute() {
-  return location.hash
+function currentRoute(hash = location.hash) {
+  return hash
     .replace(/^#\/?/, "")
     .split("/")
     .filter(Boolean)
-    .map((part) => decodeURIComponent(part));
+    .map((part) => {
+      try {
+        return decodeURIComponent(part);
+      } catch (error) {
+        return part; /* von Hand getippt, z. B. „100%“ */
+      }
+    });
+}
+
+let lastHash = "";
+
+/* Seiten, die auch von „Sichern & Einstellungen“ aus geöffnet werden, führen dann dorthin zurück. */
+const SETTINGS_HASH = "#/einstellungen";
+let settingsTarget = "";
+
+/* Wohin eine Adresse aus älteren Versionen heute führt, sonst "". */
+function movedTo([area, part, sub]) {
+  if (area === "statistik" && part === "sicherung") return SETTINGS_HASH;
+  if (area === "verknuepfung" && !part) return "#/begriffe";
+  if (area === "rundum" && part === "spickzettel") return { begriffe: "#/begriffe", anleitungen: "#/formeln/anleitungen" }[sub] || "#/formeln";
+  if (area === "begriffe" && part) {
+    const concept = sub && lookup().zuEintrag(sub);
+    if (concept) return lookup().seite(concept);
+    if (!glossaryFilterInfo(part) || (part === "alle" && !sub)) return "#/begriffe";
+    if (sub && (glossaryFilterInfo(part).gebiet || !["lernen", "training"].includes(sub))) return `#/begriffe/${encodeURIComponent(part)}`;
+  }
+  return "";
 }
 
 function render() {
-  const route = currentRoute();
+  let route = currentRoute();
+  /* Alte Adresse, z. B. aus einem Lesezeichen: erst umschreiben, damit alles Weitere die neue sieht. */
+  const moved = movedTo(route);
+  if (moved) {
+    if (searchReturn && searchReturn.target === location.hash) searchReturn.target = moved;
+    try {
+      history.replaceState(history.state, "", moved);
+    } catch (error) {
+      /* Safari begrenzt schnelle Wechsel, die Seite selbst stimmt trotzdem */
+    }
+    route = currentRoute(moved);
+  }
+  const from = lastHash;
+  if (from === SETTINGS_HASH && location.hash !== from) settingsTarget = location.hash;
+  else if (location.hash !== settingsTarget) settingsTarget = "";
+  lastHash = location.hash;
+  updateModulWeg(route);
   let view;
 
   try {
@@ -1345,7 +1515,8 @@ function render() {
     else if (route[0] === "rundum") view = viewRundum(route[1], route[2]);
     else if (route[0] === "fehler") view = viewMistakes();
     else if (route[0] === "suche") view = viewSearch(route[1] || "");
-    else if (route[0] === "statistik") view = viewStats(route[1]);
+    else if (route[0] === "statistik") view = viewStats();
+    else if (route[0] === "einstellungen") view = viewSettings();
     else if (route[0] === "heute") view = viewToday();
     else if (route[0] === "plan") view = viewPlan();
     else if (route[0] === "ausgesetzt") view = viewPaused();
@@ -1357,6 +1528,7 @@ function render() {
     else if (route[0] === "fokus") view = viewFocus();
     else if (route[0] === "vortest") view = viewPretest(route[1], route[2]);
     else if (route[0] === "begriffe") view = viewGlossary(route[1] || "alle", route[2] || "");
+    else if (route[0] === "formeln") view = viewRundumSpick(route[1] || "formeln");
     else {
       const plugin = PLUGINS.find((p) => p.route === route[0] && p.view);
       view = plugin ? plugin.view(route.slice(1)) : viewNotFound();
@@ -1366,17 +1538,32 @@ function render() {
     view = {
       crumbs: [],
       back: "#/",
-      html: `<div class="empty"><h2>Da ist etwas schiefgelaufen.</h2><p>${esc(error.message)}</p></div>`
+      html: `<div class="empty"><h1>Da ist etwas schiefgelaufen.</h1><p>${esc(error.message)}</p></div>`
     };
   }
 
   view = view || viewNotFound();
   /* „Zurück“ führt zum Bereich der Leiste, in dem die Seite liegt. */
   const tab = navTab(route);
-  if (route.length && location.hash.replace(/\/$/, "") === tab.href) view = { ...view, back: null };
+  const isTabPage = !route.length || location.hash.replace(/\/$/, "") === tab.href;
+  if (route.length && isTabPage) view = { ...view, back: null };
   else if (view.back === "#/") view = { ...view, back: tab.href };
   if (view.back && (view.crumbs || []).length > 1 && view.crumbs[0].href === "#/") {
     view = { ...view, crumbs: [{ label: tab.label, href: tab.href }, ...view.crumbs.slice(1)] };
+  }
+  if (settingsTarget && ["plan", "ausgesetzt"].includes(route[0])) view = { ...view, back: SETTINGS_HASH, backLabel: "Sichern & Einstellungen" };
+  /* Von der Seite eines Begriffs geht es zurück in die Liste, aus der man kam. */
+  if (route[0] !== "verknuepfung") termReturn = null;
+  const viaList = termReturn && !route[2];
+  if (viaList) view = { ...view, back: termReturn.hash, backLabel: termReturn.label };
+  /* Wer aus einem Suchtreffer kommt, geht zurück zur Suche. */
+  if (isTabPage || location.hash === "#/suche") searchReturn = null;
+  else if (searchReturn && location.hash === searchReturn.target) view = { ...view, back: searchReturn.hash, backLabel: "Suche" };
+  /* Wer aus dem Lernweg eines Moduls kommt, findet dorthin zurück. */
+  const viaModule = wegModul(route);
+  if (viaModule) {
+    const deeper = viaList || (route.length > 2 && (route[0] !== "rundum" || route[2] === "karten"));
+    view = { ...view, ...(deeper ? {} : { back: moduleHref(viaModule), backLabel: `Modul ${viaModule.id}` }), html: wegBar(viaModule) + view.html };
   }
   navEl.querySelectorAll("[data-nav]").forEach((a) => {
     const on = a.dataset.nav === tab.key;
@@ -1393,12 +1580,13 @@ function render() {
   }
   renderChrome(view);
   setRun(false);
-  checkBadgesSoon();
+  badgeSay = false;
+  checkBadgesSoon(isTabPage);
   updateFocusUI();
   closeOverlay();
   stopSpeaking();
   const crumbs = view.crumbs || [];
-  const backLabel = crumbs.length >= 2 ? crumbs[crumbs.length - 2].label : "Start";
+  const backLabel = view.backLabel || (crumbs.length >= 2 ? crumbs[crumbs.length - 2].label : "Start");
   appEl.innerHTML =
     view.html +
     (view.back ? `<a class="page-back" href="${view.back}">${icon("arrowLeft")} Zurück zu ${esc(backLabel)}</a>` : "");
@@ -1409,6 +1597,7 @@ function render() {
   document.title = view.title ? `${view.title} · Lernwelt` : "Lernwelt";
   announce(view.title || "Start");
   window.scrollTo(0, 0);
+  if (typeof view.after === "function") view.after(from, appEl);
 }
 
 function renderChrome(view) {
@@ -1431,7 +1620,7 @@ function viewNotFound() {
     title: "Nicht gefunden",
     back: "#/",
     crumbs: [{ label: "Start", href: "#/" }, { label: "Nicht gefunden" }],
-    html: `<div class="empty"><h2>Diese Seite gibt es nicht.</h2><p><a href="#/">Zur Startseite</a></p></div>`
+    html: `<div class="empty"><h1>Diese Seite gibt es nicht.</h1><p><a href="#/">Zur Startseite</a></p></div>`
   };
 }
 
@@ -1476,7 +1665,12 @@ function homeContinue() {
     </a>`;
   const list = [];
   const last = loadJSON(LAST_KEY, null);
-  if (last && last.hash && !String(last.hash).startsWith("#/rundum")) list.push(row(last.hash, last.label, last.sub || "Zuletzt gelernt", "book", "#2563eb"));
+  const lastId = last && (/^#\/weiterbildung\/modul\/(\d+)/.exec(last.hash) || [])[1];
+  const lastModule = lastId && wbModules.find((m) => m.id === Number(lastId));
+  if (lastModule) {
+    const weg = lernweg(lastModule);
+    list.push(row(moduleHref(lastModule), decodeText(lastModule.topic), weg.next ? `${weg.label} · ${weg.next.titel}` : weg.label, "book", lastModule.color));
+  } else if (last && last.hash && !lastId && !String(last.hash).startsWith("#/rundum")) list.push(row(last.hash, String(last.label).replace("Begriffe A–Z", "Begriffe"), last.sub || "Zuletzt gelernt", "book", "#2563eb"));
   const practice = loadJSON(LAST_PRACTICE_KEY, null);
   if (practice && practice.hash && practice.label) {
     const tries = (((loadJSON("lernapp-werkstatt", {}) || {}).a || {})[practice.id] || {}).v || [];
@@ -1552,15 +1746,15 @@ function viewHome() {
 
 const NAV_TABS = [
   { key: "start", href: "#/", label: "Start", iconName: "home", routes: ["heute"] },
-  { key: "lernen", href: "#/lernen", label: "Lernen", iconName: "book", routes: ["lernen", "weiterbildung", "thema", "eigene", "vortest", "fokus", "plan", "ausgesetzt"] },
+  { key: "lernen", href: "#/lernen", label: "Lernen", iconName: "book", routes: ["lernen", "weiterbildung", "thema", "eigene", "vortest", "plan", "ausgesetzt"] },
   { key: "anwenden", href: "#/anwenden", label: "Anwenden", iconName: "pencil", routes: ["anwenden"] },
-  { key: "nachschlagen", href: "#/nachschlagen", label: "Nachschlagen", iconName: "search", routes: ["nachschlagen", "rundum", "begriffe", "suche"] },
-  { key: "fortschritt", href: "#/statistik", label: "Fortschritt", iconName: "chart", routes: ["statistik", "neuigkeiten", "fehler"] }
+  { key: "nachschlagen", href: "#/nachschlagen", label: "Nachschlagen", iconName: "search", routes: ["nachschlagen", "rundum", "begriffe", "verknuepfung", "formeln", "suche"] },
+  { key: "fortschritt", href: "#/statistik", label: "Fortschritt", iconName: "chart", routes: ["statistik", "einstellungen", "fokus", "neuigkeiten", "fehler"] }
 ];
 ICONS.home = '<path d="m3 11 9-8 9 8"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/>';
 
 function navTab(route) {
-  const key = route[0] || "";
+  const key = route[0] === "rundum" && ["test", "ganzes"].includes(route[1]) ? "lernen" : route[0] || "";
   return (
     NAV_TABS.find((t) => t.routes.includes(key)) ||
     (key && PLUGINS.some((p) => p.route === key) ? NAV_TABS.find((t) => t.key === "anwenden") : NAV_TABS[0])
@@ -1630,7 +1824,7 @@ function viewLearn() {
       <h2 class="section-title">Weiterbildung</h2>
       <div class="tile-grid">
         ${tile({ href: "#/weiterbildung", title: WEITERBILDUNG.titel, text: "Zufallsmodus, Prüfung und alle Module", meta: `${questions} Fragen · ${cards} Karten`, iconName: "book", color: WEITERBILDUNG.farbe })}
-        ${tile({ href: "#/weiterbildung/module", title: "Module", text: "Direkt zur Modulübersicht", meta: `${learnedModules.size} von ${wbModules.length} gelernt`, iconName: "grid", color: WEITERBILDUNG.farbe })}
+        ${tile({ href: "#/weiterbildung/module", title: "Module", text: "Direkt zur Modulübersicht", meta: `${learnedCount()} von ${wbModules.length} gelernt`, iconName: "grid", color: WEITERBILDUNG.farbe })}
       </div>
       <h2 class="section-title spaced">Themen</h2>
       <div class="module-grid">${themen
@@ -1645,10 +1839,18 @@ function viewLearn() {
           })
         )
         .join("")}</div>
+      ${
+        RUNDUM.length
+          ? `<h2 class="section-title spaced">Über alle Fachgebiete</h2>
+      <div class="module-grid">
+        ${rowLink({ href: "#/rundum/ganzes", title: "Das große Ganze", text: "Wie alle Fachgebiete zusammenarbeiten", iconName: "grid", color: "#0f766e" })}
+        ${rowLink({ href: "#/rundum/test", title: "Master-Test", text: rundumTestStand() ? `Zuletzt ${rundumTestStand().richtig} von ${rundumTestStand().gesamt} richtig` : "Fragen quer durch alle Fachgebiete", iconName: "award", color: "#4d5b9e" })}
+      </div>`
+          : ""
+      }
       <h2 class="section-title spaced">Eigenes</h2>
       <div class="module-grid">
         ${rowLink({ href: "#/eigene", title: "Meine Karten", text: plural(ownCards().length, "eigene Karte", "eigene Karten"), iconName: "pencil", color: "#0f766e" })}
-        ${rowLink({ href: "#/fokus", title: "Fokus-Timer", text: "25 Minuten lernen, 5 Minuten Pause", iconName: "target", color: "#dc2626" })}
       </div>`
   };
 }
@@ -1665,8 +1867,6 @@ function viewApply() {
 }
 
 function viewLookup() {
-  const all = glossaryEntries();
-  const marked = starredTerms();
   return {
     title: "Nachschlagen",
     crumbs: [{ label: "Nachschlagen" }],
@@ -1677,13 +1877,10 @@ function viewLookup() {
         <input id="lookupInput" type="search" aria-label="Alles durchsuchen" placeholder="Alles durchsuchen …" autocomplete="off" enterkeyhint="search" />
       </form>
       <div class="tile-grid nav-tiles">
-        ${RUNDUM.length ? tile({ href: "#/rundum", title: "Online-Marketing rundum", text: "Landkarte mit Grafiken und Anleitungen", meta: `${RUNDUM.length} Bereiche`, iconName: "mindmap", color: "#0f766e" }) : ""}
-        ${tile({ href: "#/begriffe", title: "Begriffe A–Z", text: "Alle Fachbegriffe, auch zum Lernen", meta: plural(all.length, "Begriff", "Begriffe"), iconName: "book", color: "#2563eb" })}
-        ${RUNDUM.length ? tile({ href: "#/rundum/spickzettel", title: "Spickzettel", text: "Begriffe, Formeln und Anleitungen", meta: "Filterbar", iconName: "report", color: "#7c3aed" }) : ""}
-        ${tile({ href: "#/suche", title: "Suche", text: "Karten, Fragen, Begriffe und Rundum", meta: "Über alles", iconName: "search", color: "#c2410c" })}
-        ${RUNDUM.length ? tile({ href: "#/rundum/ganzes", title: "Das große Ganze", text: "Wie alle Bereiche zusammenarbeiten", meta: "Überblick", iconName: "grid", color: "#0f766e" }) : ""}
-        ${RUNDUM.length ? tile({ href: "#/rundum/test", title: "Master-Test", text: "Fragen quer durch alle Bereiche", meta: "Teste dich", iconName: "award", color: "#4d5b9e" }) : ""}
-        ${tile({ href: "#/begriffe/gemerkt", title: "Gemerkte Begriffe", text: "Deine Begriffe mit Stern", meta: plural(all.filter((e) => marked.has(e.id)).length, "Begriff", "Begriffe"), iconName: "target", color: "#b45309" })}
+        ${tile({ href: "#/rundum", title: "Fachgebiete", text: "Von Strategie bis KI: erklärt mit Grafiken und Anleitungen", meta: `${RUNDUM.length} Fachgebiete`, iconName: "mindmap", color: "#0f766e" })}
+        ${tile({ href: "#/begriffe", title: "Begriffe", text: "Jeder Fachbegriff mit Erklärung, Grafik, Karten und Fragen", meta: plural(termRows("alle").length, "Begriff", "Begriffe"), iconName: "book", color: "#2563eb" })}
+        ${tile({ href: "#/formeln", title: "Formeln & Anleitungen", text: "Kennzahlen berechnen, Schritt für Schritt vorgehen", meta: "Filterbar", iconName: "report", color: "#7c3aed" })}
+        ${tile({ href: "#/begriffe/gemerkt", title: "Gemerkt", text: "Deine Begriffe mit Stern", meta: plural(termRows("gemerkt").length, "Begriff", "Begriffe"), iconName: "target", color: "#b45309" })}
       </div>`,
     mount(root) {
       root.querySelector("#lookupForm").addEventListener("submit", (event) => {
@@ -1693,27 +1890,6 @@ function viewLookup() {
       });
     }
   };
-}
-
-function topicCard({ href, title, subtitle, text, color, iconName, chips = [], progress = null }) {
-  const progressMarkup =
-    progress === null
-      ? ""
-      : `<span class="topic-progress" aria-label="Fortschritt"><span style="width:${Math.round(progress * 100)}%"></span></span>`;
-  return `
-    <a class="topic-card" href="${href}" style="--c:${color}; --c-soft:${hexToSoft(color, 0.14)};">
-      <span class="topic-banner">
-        <span class="topic-icon">${icon(iconName)}</span>
-        <span class="topic-go">Öffnen ${icon("arrowRight")}</span>
-      </span>
-      <span class="topic-body">
-        ${subtitle ? `<span class="topic-sub">${esc(subtitle)}</span>` : ""}
-        <strong class="topic-title">${esc(title)}</strong>
-        ${text ? `<span class="topic-text">${esc(text)}</span>` : ""}
-        ${chips.length ? `<span class="chips">${chips.map((c) => `<span class="chip">${esc(c)}</span>`).join("")}</span>` : ""}
-        ${progressMarkup}
-      </span>
-    </a>`;
 }
 
 /* ==========================================================================
@@ -1728,7 +1904,7 @@ function viewWeiterbildung(rest) {
   const [section, id, tab] = rest;
   if (!section) return viewWbHub();
   if (section === "module") return viewWbModules();
-  if (section === "modul") return viewWbModule(Number(id), tab || "quiz");
+  if (section === "modul") return viewWbModule(Number(id), tab || "");
   if (section === "zufall") return viewWbRandom();
   if (section === "pruefung") return viewWbExam();
   return viewNotFound();
@@ -1741,7 +1917,7 @@ function viewWbHub() {
     [wbModules.length, "Module"],
     [questionTotal, "Fragen"],
     [cardTotal, "Karteikarten"],
-    [`${learnedModules.size}/${wbModules.length}`, "gelernt"]
+    [`${learnedCount()}/${wbModules.length}`, "gelernt"]
   ]
     .map(([n, l]) => `<div class="stat"><strong>${n}</strong><span>${l}</span></div>`)
     .join("");
@@ -1759,9 +1935,9 @@ function viewWbHub() {
       })}
       <div class="stats">${stats}</div>
       <div class="tile-grid">
-        ${tile({ href: "#/weiterbildung/module", title: "Module", text: "Quiz, Karteikarten, Übungen und Lerntipps je Modul", meta: plural(wbModules.length, "Modul", "Module"), iconName: "grid", color: "#2563eb" })}
+        ${tile({ href: "#/weiterbildung/module", title: "Module", text: "Je Modul ein Lernweg: verstehen, merken, prüfen, anwenden", meta: plural(wbModules.length, "Modul", "Module"), iconName: "grid", color: "#2563eb" })}
         ${tile({ href: "#/weiterbildung/zufall", title: "Zufallsmodus", text: `${RANDOM_QUESTION_COUNT} Fragen und ${RANDOM_CARD_COUNT} Karten aus allen Modulen`, meta: "Gemischt wiederholen", iconName: "shuffle", color: "#7c3aed" })}
-        ${tile({ href: "#/begriffe/wb", title: "Begriffe A–Z", text: "Alle Fachbegriffe der Module zum Nachschlagen und Lernen", meta: plural(glossaryEntries().filter((e) => e.bereich === "wb").length, "Begriff", "Begriffe"), iconName: "book", color: "#0f766e" })}
+        ${tile({ href: "#/begriffe/wb", title: "Begriffe", text: "Alle Fachbegriffe der Module zum Nachschlagen und Lernen", meta: plural(termRows("wb").length, "Begriff", "Begriffe"), iconName: "book", color: "#0f766e" })}
         ${tile({ href: "#/weiterbildung/pruefung", title: "Prüfungsmodus", text: `${EXAM_QUESTION_COUNT} Fragen, bestanden ab ${EXAM_PASS_PERCENTAGE} %`, meta: "Mit Fehleranalyse", iconName: "award", color: "#0f766e" })}
       </div>`
   };
@@ -1769,16 +1945,21 @@ function viewWbHub() {
 
 function viewWbModules() {
   const healthByGroup = new Map(allGroupHealth().map((r) => [r.group, r]));
+  let learned = 0;
   const cards = wbModules
     .map((m) => {
-      const done = learnedModules.has(m.id);
+      const weg = lernweg(m);
+      const done = isLearned(m, weg);
+      if (done) learned += 1;
+      const stand = weg.next ? `${weg.label} · ${weg.next.titel}` : weg.label;
       return `
         <a class="module-tile ${done ? "is-done" : ""}" href="#/weiterbildung/modul/${m.id}" style="--c:${m.color}; --c-soft:${m.softColor};">
           ${healthDot((healthByGroup.get(m.title) || {}).health || { status: "grau", label: "" })}
           <span class="module-num">${m.id}</span>
           <span class="module-info">
             <strong>${m.topic}</strong>
-            <span>${m.questions.length} Fragen · ${m.flashcards.length} Karten</span>
+            <span>${learnedModules.has(m.id) && !weg.complete ? "Als gelernt markiert · " : ""}${stand}</span>
+            <span class="weg-mini" aria-hidden="true"><span style="width:${Math.round((weg.done / weg.total) * 100)}%"></span></span>
           </span>
           ${done ? `<span class="module-done" title="Gelernt">${icon("check")}</span>` : `<span class="tile-arrow">${icon("arrowRight")}</span>`}
         </a>`;
@@ -1790,101 +1971,494 @@ function viewWbModules() {
     back: "#/weiterbildung",
     crumbs: wbCrumbs({ label: "Module" }),
     html: `
-      ${pageHead({ eyebrow: WEITERBILDUNG.titel, title: "Module", text: `${learnedModules.size} von ${wbModules.length} als gelernt markiert.`, color: WEITERBILDUNG.farbe })}
+      ${pageHead({ eyebrow: WEITERBILDUNG.titel, title: "Module", text: `${learned} von ${wbModules.length} Modulen gelernt.`, color: WEITERBILDUNG.farbe })}
       <div class="module-grid">${cards}</div>`
   };
 }
 
-const MODULE_TABS = [
-  { key: "quiz", label: "Quiz", iconName: "quiz" },
-  { key: "karten", label: "Karteikarten", iconName: "cards" },
-  { key: "uebungen", label: "Übungen", iconName: "pencil" },
-  { key: "training", label: "Training", iconName: "shuffle" },
-  { key: "tipps", label: "Lerntipps", iconName: "bulb" }
-];
+/* ---------- Lernweg eines Moduls: Verstehen, Begriffe merken, Wissen prüfen, Anwenden ----------
+   Der Stand wird nie eigens gespeichert, er ergibt sich aus dem Lernstand (Regeln: PROJEKT-NOTIZEN.md).
+   Nur fachlich passende Aufgaben: w = Werkstatt, f = Fallstudie. Ohne Eintrag endet der Weg bei Schritt 3.
+   Die erste Aufgabe ist der Vorschlag, eine davon genügt. */
+
+const MODUL_ANWENDEN = {
+  1: ["w:positionierung", "w:smart-ziel", "w:journey-map", "f:funnel-leck"],
+  2: ["w:landingpage", "f:abtest"],
+  3: ["f:ki-urteil"],
+  4: ["w:content-briefing", "w:redaktionsplan"],
+  5: ["w:social-keywords", "w:redaktionsplan", "f:likes"],
+  6: ["w:seo-keywords", "w:title-meta", "f:kannibal", "f:relaunch", "f:ki-suche"],
+  7: ["w:welcome-strecke", "f:newsletter"],
+  8: ["w:suchanzeige", "f:klicks"],
+  9: ["w:ab-test"],
+  10: ["f:warenkorb", "f:abtest"],
+  11: ["f:amazon"],
+  12: ["f:relaunch"],
+  13: ["w:landingpage", "w:title-meta"],
+  15: ["w:reel-skript"],
+  16: ["w:ab-test", "f:ga4", "f:abtest"],
+  17: ["f:scope"],
+  18: ["w:prompt", "f:ki-urteil"]
+};
+const WEG_ZIEL = 0.8;
+const WEG_RUNDE = 10;
+const coreCache = new Map();
+const moduleQuestionCache = new Map();
+
+const moduleHref = (m, rest = "") => `#/weiterbildung/modul/${m.id}${rest ? `/${rest}` : ""}`;
+
+/* Kernkarten: die Glossarbegriffe des Moduls. Gibt es im Modul schon eine Karte mit derselben
+   Vorderseite, wird diese genommen, damit nichts doppelt gelernt wird. */
+function coreCards(m) {
+  if (!coreCache.has(m.id)) {
+    const byFront = new Map();
+    m.flashcards.forEach((c) => {
+      const key = foldText(c.front).trim();
+      if (!byFront.has(key)) byFront.set(key, c);
+    });
+    coreCache.set(
+      m.id,
+      glossaryEntries()
+        .filter((e) => e.gruppe === `wb-${m.id}`)
+        .map((e) => {
+          const term = { ...termToCard(e), gruppe: e.gruppe };
+          const own = byFront.get(foldText(term.front).trim());
+          const card = own ? { front: own.front, back: own.back } : term;
+          return { card, own: !!own, id: cardId(card), ids: [cardId(card), cardId(term)] };
+        })
+    );
+  }
+  return coreCache.get(m.id);
+}
+
+/* Kernkarten ohne Gegenstück im Modul laufen nach dem ersten Lernen in „Heute dran“ mit. */
+function learnedCoreTerms() {
+  return wbModules.flatMap((m) => coreCards(m).filter((c) => !c.own && srs[c.id]).map((c) => c.card));
+}
+
+function coreStand(m) {
+  const paused = loadPaused();
+  const list = coreCards(m).filter((c) => !paused[c.id]);
+  const open = list.filter((c) => !c.ids.some(isKnown));
+  return { total: list.length, known: list.length - open.length, need: Math.ceil(list.length * WEG_ZIEL), open, list };
+}
+
+/* Eine Runde: bis zu fünf wacklige, dann neue Kernkarten. Am Schluss aufgefüllt mit fälligen. */
+function coreRound(m) {
+  const s = coreStand(m);
+  const seen = shuffle(s.open.filter((c) => srsOf(c.id)));
+  const fresh = shuffle(s.open.filter((c) => !srsOf(c.id)));
+  const due = shuffle(s.list.filter((c) => !s.open.includes(c) && isDueReview(c.id)));
+  return [...seen.slice(0, 5), ...fresh, ...seen.slice(5), ...due].slice(0, WEG_RUNDE).map((c) => ({ ...c.card, label: "" }));
+}
+
+function moduleQuestions(m) {
+  if (!moduleQuestionCache.has(m.id)) {
+    moduleQuestionCache.set(
+      m.id,
+      uniqueBy(
+        m.questions
+          .map(normalizeQuestion)
+          .filter((q) => q && q.type !== "open")
+          .map((q) => ({ q, id: questionId(q) })),
+        (x) => x.id
+      )
+    );
+  }
+  return moduleQuestionCache.get(m.id);
+}
+
+/* Richtig = beantwortet und nicht unter „Meine Fehler“, oder dort schon wieder richtig. */
+function quizStand(m) {
+  const list = moduleQuestions(m);
+  const right = list.filter(({ id }) => srs[id] && (!mistakes.includes(id) || mistakeProgress(id) > 0));
+  return { total: list.length, right: right.length, need: Math.ceil(list.length * WEG_ZIEL), list, rightList: right };
+}
+
+/* Zehn Fragen: bis zu fünf falsche, dann ungesehene. Am Schluss aufgefüllt mit fälligen und wackligen. */
+function quizRound(m) {
+  const s = quizStand(m);
+  const rest = s.list.filter((x) => !s.rightList.includes(x));
+  const wrong = shuffle(rest.filter((x) => mistakes.includes(x.id)));
+  const fresh = shuffle(rest.filter((x) => !mistakes.includes(x.id)));
+  const again = shuffle(s.rightList).sort((a, b) => isDueReview(b.id) - isDueReview(a.id) || srs[a.id].box - srs[b.id].box);
+  return shuffle([...wrong.slice(0, 5), ...fresh, ...wrong.slice(5), ...again].slice(0, WEG_RUNDE));
+}
+
+function applyOptions(m) {
+  return (MODUL_ANWENDEN[m.id] || [])
+    .map((key) => {
+      const p = PLUGINS.find((x) => x.id === (key[0] === "w" ? "werkstatt" : "faelle"));
+      const info = p && p.uebung ? p.uebung(key.slice(2)) : null;
+      return info && { ...info, art: key[0] === "w" ? "Werkstatt" : "Fallstudie" };
+    })
+    .filter(Boolean);
+}
+
+function lernweg(m) {
+  ensureSrsMigrated();
+  const areas = RUNDUM.filter((b) => b.modul === m.id);
+  const unread = areas.filter((b) => rundumTage(b.id) === null);
+  const core = coreStand(m);
+  const quiz = quizStand(m);
+  const options = applyOptions(m);
+  const solved = options.find((o) => o.fertig);
+  const current = solved || options.find((o) => o.begonnen) || options[0];
+  const graphics = areas.reduce((n, b) => n + b.bloecke.length, 0);
+  const names = areas.map((b) => b.titel).join(" und ");
+  const quizBegun = quiz.list.some((x) => srs[x.id]);
+  const steps = [
+    areas.length && {
+      titel: "Verstehen",
+      done: !unread.length,
+      begun: unread.length < areas.length,
+      href: `#/rundum/${(unread[0] || areas[0]).id}`,
+      text: !unread.length
+        ? `${names} gelesen`
+        : unread.length < areas.length
+          ? `${areas.length - unread.length} von ${areas.length} Fachgebieten gelesen, weiter: ${unread[0].titel}`
+          : `${plural(graphics, "Grafik", "Grafiken")} und Anleitung: ${names}`
+    },
+    {
+      titel: "Begriffe merken",
+      done: core.known >= core.need,
+      begun: core.list.some((c) => c.ids.some((id) => srs[id] || knownCards.has(id))),
+      href: moduleHref(m, "begriffe"),
+      text: `${plural(core.total, "Kernkarte", "Kernkarten")} · ${core.known} gewusst`
+    },
+    {
+      titel: "Wissen prüfen",
+      done: quiz.right >= quiz.need,
+      begun: quizBegun,
+      href: moduleHref(m, "pruefen"),
+      text: quizBegun
+        ? `${quiz.right} von ${quiz.total} Fragen richtig`
+        : `Quiz mit ${plural(quiz.total, "Frage", "Fragen")}, ${Math.min(WEG_RUNDE, quiz.total)} pro Runde`
+    },
+    current && {
+      titel: "Anwenden",
+      done: !!solved,
+      begun: options.some((o) => o.begonnen),
+      href: current.href,
+      text: `${current.art}: ${current.titel}`
+    }
+  ]
+    .filter(Boolean)
+    .map((s, i) => ({ ...s, nr: i + 1 }));
+  const next = steps.find((s) => !s.done) || null;
+  return {
+    steps,
+    next,
+    areas,
+    options,
+    done: steps.filter((s) => s.done).length,
+    total: steps.length,
+    complete: !next,
+    begun: steps.some((s) => s.begun),
+    label: next ? `Schritt ${next.nr} von ${steps.length}` : `Alle ${steps.length} Schritte geschafft`
+  };
+}
+
+/* Gelernt: alle Schritte geschafft oder von Hand markiert. */
+function isLearned(m, weg = null) {
+  return learnedModules.has(m.id) || (weg || lernweg(m)).complete;
+}
+
+function learnedCount() {
+  return wbModules.filter((m) => isLearned(m)).length;
+}
+
+/* ---------- Von Fachgebiet, Begriff, Werkstatt und Fallstudie zurück ins Modul ----------
+   Gemerkt nur für diese Sitzung und nur, solange man auf dem Weg bleibt. */
+
+const WEG_KEY = "lernapp-modulweg";
+let wegModulId = 0;
+try {
+  wegModulId = Number(window.sessionStorage.getItem(WEG_KEY)) || 0;
+} catch (error) {
+  /* dann eben nur bis zum Neuladen */
+}
+
+function updateModulWeg(route) {
+  if (route[0] === "weiterbildung" && route[1] === "modul") wegModulId = Number(route[2]) || 0;
+  else if (!route[1] || !["rundum", "werkstatt", "faelle", "helfer", "begriffe", "verknuepfung", "vortest"].includes(route[0])) wegModulId = 0;
+  try {
+    window.sessionStorage.setItem(WEG_KEY, String(wegModulId));
+  } catch (error) {
+    /* siehe oben */
+  }
+}
+
+/* Das Modul, zu dessen Weg diese Seite gehört und aus dem man kam, sonst null. */
+function wegModul(route = currentRoute()) {
+  const m = wbModules.find((x) => x.id === wegModulId);
+  if (!m || !route[1]) return null;
+  if (route[0] === "rundum") return RUNDUM.some((b) => b.id === route[1] && b.modul === m.id) ? m : null;
+  if (route[0] === "begriffe") return route[1] === `wb-${m.id}` ? m : null;
+  if (route[0] === "verknuepfung") {
+    const row = lookup().liste().find((z) => z.href === `#/verknuepfung/${route[1]}`);
+    const areas = RUNDUM.filter((b) => b.modul === m.id).map((b) => b.id);
+    return areas.includes(route[2]) || (row && (row.glossar.some((e) => e.gruppe === `wb-${m.id}`) || row.c.bereiche.some((id) => areas.includes(id)))) ? m : null;
+  }
+  const here = `#/${route[0]}/${route[1]}`;
+  return applyOptions(m).some((o) => o.href === here) ? m : null;
+}
+
+/* Knopf am Ende einer Aufgabe. Leer, wenn man nicht aus einem Modul kam. */
+function wegKnopf() {
+  const m = wegModul();
+  return m ? `<a class="btn btn-primary weg-knopf" style="--c:${m.color};" href="${moduleHref(m)}">Weiter mit Modul ${m.id} ${icon("arrowRight")}</a>` : "";
+}
+
+function wegBar(m) {
+  return `<a class="weg-bar" href="${moduleHref(m)}" style="--c:${m.color};">${icon("chevLeft")}<span><strong>Modul ${m.id}</strong> · ${m.topic}</span></a>`;
+}
+
+document.addEventListener("click", (event) => {
+  if (event.target.closest && event.target.closest("[data-weg-neu]")) render();
+});
+
+/* ---------- Modulseite ---------- */
 
 function viewWbModule(id, tab) {
-  const index = wbModules.findIndex((m) => m.id === id);
-  const m = wbModules[index];
+  const m = wbModules.find((x) => x.id === id);
   if (!m) return viewNotFound();
-  const activeTab = MODULE_TABS.some((t) => t.key === tab) ? tab : "quiz";
-  const done = learnedModules.has(m.id);
-  const counts = { quiz: m.questions.length, karten: m.flashcards.length, training: 10, uebungen: m.exercises.length, tipps: m.tips.length };
-
-  const tabs = MODULE_TABS.map(
-    (t) => `
-      <a class="tab ${t.key === activeTab ? "is-active" : ""}" href="#/weiterbildung/modul/${m.id}/${t.key}">
-        ${icon(t.iconName)}<span>${t.label}</span><small>${counts[t.key]}</small>
-      </a>`
-  ).join("");
-
-  let body = "";
-  if (activeTab === "uebungen") {
-    body = `<div class="stack">${m.exercises
-      .map((ex, i) => {
-        const e = typeof ex === "string" ? { title: `Übung ${i + 1}`, text: ex } : ex;
-        return `<article class="card exercise"><h3>${e.title}</h3><p>${e.text}</p></article>`;
-      })
-      .join("")}</div>`;
-  } else if (activeTab === "tipps") {
-    body = `<article class="card"><ul class="tips">${m.tips.map((t) => `<li>${t}</li>`).join("")}</ul></article>`;
-  } else {
-    body = `<div id="tabMount"></div>`;
-  }
-
-  const prev = wbModules[index - 1];
-  const next = wbModules[index + 1];
-  const pager = `
-    <nav class="pager">
-      ${prev ? `<a class="pager-link" href="#/weiterbildung/modul/${prev.id}/${activeTab}"><small>Vorheriges</small><span>${prev.topic}</span></a>` : "<span></span>"}
-      ${next ? `<a class="pager-link is-next" href="#/weiterbildung/modul/${next.id}/${activeTab}"><small>Nächstes</small><span>${next.topic}</span></a>` : "<span></span>"}
-    </nav>`;
-
-  return {
-    title: m.topic,
-    back: "#/weiterbildung/module",
-    crumbs: wbCrumbs({ label: "Module", href: "#/weiterbildung/module" }, { label: `Modul ${m.id}` }),
-    html: `
-      ${pageHead({
-        eyebrow: `Modul ${m.id}`,
-        title: m.topic,
-        text: m.summary,
-        color: m.color,
-        aside: `<button class="btn ${done ? "btn-soft" : "btn-primary"}" id="learnedToggle" type="button">${done ? `${icon("check")} Gelernt` : "Als gelernt markieren"}</button>`
-      })}
-      ${pretestBanner("modul", m.id)}
-      <nav class="tabs" style="--c:${m.color}; --c-soft:${m.softColor};">${tabs}</nav>
-      ${(() => { const n = glossaryEntries().filter((e) => e.gruppe === `wb-${m.id}`).length; return n ? `<a class="term-link" href="#/begriffe/wb-${m.id}">${icon("book")} ${plural(n, "Fachbegriff", "Fachbegriffe")} dieses Moduls nachschlagen ${icon("arrowRight")}</a>` : ""; })()}
-      ${RUNDUM.filter((b) => b.modul === m.id).map((b) => `<a class="term-link" href="#/rundum/${b.id}">${icon("mindmap")} Auf einen Blick: ${esc(b.titel)} ${icon("arrowRight")}</a>`).join("")}
-      <section class="tab-body">${body}</section>
-      ${pager}`,
-    mount(root) {
-      root.querySelector("#learnedToggle").addEventListener("click", () => {
-        if (learnedModules.has(m.id)) learnedModules.delete(m.id);
-        else learnedModules.add(m.id);
-        saveJSON(LEARNED_KEY, [...learnedModules]);
-        render();
-      });
-      wirePretestSkip(root);
-      const mountEl = root.querySelector("#tabMount");
-      if (!mountEl) return;
-      if (activeTab === "quiz") {
-        mountQuiz(
-          mountEl,
-          m.questions.map((q) => ({ q: normalizeQuestion(q), color: m.color, group: m.title, href: `#/weiterbildung/modul/${m.id}/karten` })),
-          { color: m.color }
-        );
-      } else if (activeTab === "training") {
-        mountTraining(mountEl, m.flashcards.map((c) => ({ front: c.front, back: c.back })), m.color);
-      } else {
-        mountDeck(mountEl, m.flashcards.map((c) => ({ front: c.front, back: c.back })), {
+  if (["begriffe", "pruefen", "training", "quiz"].includes(tab)) return viewModuleRound(m, tab);
+  if (tab === "karten") {
+    return moduleSubView(m, "Alle Karten", {
+      text: `Alle ${m.flashcards.length} Karten des Moduls. Für den Lernweg reichen die Kernkarten aus Schritt 2.`,
+      html: `<div id="tabMount"></div>`,
+      mount(root) {
+        mountDeck(root.querySelector("#tabMount"), m.flashcards.map((c) => ({ front: c.front, back: c.back })), {
           key: `modul-${m.id}`,
           color: m.color,
           soft: m.softColor
         });
       }
+    });
+  }
+  if (tab === "tipps") return viewModuleTips(m);
+  if (tab === "uebungen") return viewModuleApply(m);
+  return viewModulePath(m);
+}
+
+function moduleSubView(m, title, { text = "", html, mount = null, label = title }) {
+  return {
+    title: `${label} · ${decodeText(m.topic)}`,
+    back: moduleHref(m),
+    crumbs: wbCrumbs({ label: "Module", href: "#/weiterbildung/module" }, { label: `Modul ${m.id}`, href: moduleHref(m) }, { label }),
+    html: `${pageHead({ eyebrow: `Modul ${m.id} · ${decodeText(m.topic)}`, title, text, color: m.color })}${html}`,
+    mount
+  };
+}
+
+function moduleTermCount(m) {
+  return termRows(`wb-${m.id}`).length;
+}
+
+function viewModulePath(m) {
+  const index = wbModules.indexOf(m);
+  const weg = lernweg(m);
+  const manual = learnedModules.has(m.id);
+  const pool = pretestPool("modul", m.id);
+  const terms = moduleTermCount(m);
+  const small = {
+    Verstehen: ["tipps", `Überblick und ${plural(m.tips.length, "Lerntipp", "Lerntipps")}`],
+    Anwenden: ["uebungen", weg.options.length > 1 ? "Weitere Aufgaben und Übungen" : plural(m.exercises.length, "Übung", "Übungen")]
+  };
+  const steps = weg.steps
+    .map((s) => {
+      const extra = small[s.titel];
+      const state = s.done ? "is-done" : s === weg.next ? "is-next" : "";
+      return `
+        <li class="weg-schritt ${state}">
+          <a class="weg-haupt" href="${s.href}"${s === weg.next ? ' aria-current="step"' : ""}>
+            <span class="weg-nr"><span class="sr-only">Schritt ${s.nr}${s.done ? ", geschafft" : ""}: </span><span aria-hidden="true">${s.done ? icon("check") : s.nr}</span></span>
+            <span class="weg-info"><strong>${s.titel}</strong><small>${esc(s.text)}</small></span>
+            ${icon("chevRight")}
+          </a>
+          ${extra ? `<a class="weg-klein" href="${moduleHref(m, extra[0])}">${extra[1]}</a>` : ""}
+        </li>`;
+    })
+    .join("");
+  const links = [
+    pool && pool.items.length >= 5 ? [`#/vortest/modul/${m.id}`, "Vortest (5 Fragen)"] : null,
+    [moduleHref(m, "karten"), `Alle ${m.flashcards.length} Karten`],
+    [moduleHref(m, "quiz"), `Alle ${m.questions.length} Fragen`],
+    [moduleHref(m, "training"), "Kurz üben"],
+    terms ? [`#/begriffe/wb-${m.id}`, `${terms} Begriffe nachschlagen`] : null,
+    weg.options.length ? null : [moduleHref(m, "uebungen"), plural(m.exercises.length, "Übung", "Übungen")]
+  ].filter(Boolean);
+  const prev = wbModules[index - 1];
+  const next = wbModules[index + 1];
+  return {
+    title: decodeText(m.topic),
+    back: "#/weiterbildung/module",
+    crumbs: wbCrumbs({ label: "Module", href: "#/weiterbildung/module" }, { label: `Modul ${m.id}` }),
+    html: `
+      ${pageHead({ eyebrow: `Modul ${m.id}`, title: m.topic, text: weg.areas.length ? esc(weg.areas[0].kurz) : m.summary, color: m.color })}
+      <section class="weg" style="--c:${m.color}; --c-soft:${m.softColor};" aria-label="Lernweg">
+        <div class="weg-stand">
+          <div class="bar"><span style="width:${Math.round((weg.done / weg.total) * 100)}%"></span></div>
+          <strong>${weg.label}</strong>
+        </div>
+        ${manual && !weg.complete ? `<p class="weg-gelernt">${icon("check")} Von dir als gelernt markiert</p>` : ""}
+        <ol class="weg-liste">${steps}</ol>
+        ${
+          weg.next
+            ? `<a class="btn btn-primary btn-wide weg-los" href="${weg.next.href}">${weg.begun ? `Weiter mit Schritt ${weg.next.nr}` : "Mit Schritt 1 anfangen"}</a>`
+            : `<a class="btn btn-primary btn-wide weg-los" href="${moduleHref(m, "pruefen")}">Wissen auffrischen (${WEG_RUNDE} Fragen)</a>`
+        }
+        <nav class="weg-links" aria-label="Mehr zu diesem Modul">${links.map(([href, label]) => `<a href="${href}">${label}</a>`).join("")}</nav>
+        ${manual || !weg.complete ? `<button class="weg-hand" id="learnedToggle" type="button">${manual ? "Markierung „gelernt“ zurücknehmen" : "Kenne ich schon: als gelernt markieren"}</button>` : ""}
+      </section>
+      <nav class="pager" aria-label="Nachbarmodule">
+        ${prev ? `<a class="pager-link" href="${moduleHref(prev)}"><small>Vorheriges</small><span>${prev.topic}</span></a>` : "<span></span>"}
+        ${next ? `<a class="pager-link is-next" href="${moduleHref(next)}"><small>Nächstes</small><span>${next.topic}</span></a>` : "<span></span>"}
+      </nav>`,
+    mount(root) {
+      const toggle = root.querySelector("#learnedToggle");
+      if (!toggle) return;
+      toggle.addEventListener("click", () => {
+        if (learnedModules.has(m.id)) learnedModules.delete(m.id);
+        else learnedModules.add(m.id);
+        saveJSON(LEARNED_KEY, [...learnedModules]);
+        const y = window.scrollY;
+        render();
+        window.scrollTo(0, y);
+        announce(learnedModules.has(m.id) ? "Als gelernt markiert" : "Markierung zurückgenommen");
+        document.getElementById("learnedToggle")?.focus({ preventScroll: true });
+      });
     }
   };
+}
+
+/* Nach einer Runde: derselbe Schritt, bis er geschafft ist, dann der nächste offene. */
+function roundEndHtml(m, titel, withBack) {
+  const weg = lernweg(m);
+  const terms = titel === "Begriffe merken";
+  const here = weg.steps.find((s) => s.titel === titel);
+  const target = here.done ? weg.steps.find((s) => s.nr > here.nr && !s.done) || weg.next : here;
+  const stand = terms ? coreStand(m) : quizStand(m);
+  const have = terms ? stand.known : stand.right;
+  let cta = `<a class="btn btn-primary btn-wide" href="${moduleHref(m)}">Alle Schritte geschafft: zum Modul</a>`;
+  if (target) {
+    const label = `Weiter mit Schritt ${target.nr}: ${target === here ? "nächste Runde" : target.titel}`;
+    cta =
+      target.href === location.hash
+        ? `<button class="btn btn-primary btn-wide" type="button" data-weg-neu>${label}</button>`
+        : `<a class="btn btn-primary btn-wide" href="${target.href}">${label}</a>`;
+  }
+  return `
+    <div class="weg-ende" style="--c:${m.color};">
+      <p>${here.done ? `<strong>Schritt ${here.nr} geschafft.</strong> ` : ""}${have} von ${stand.total} ${terms ? "Begriffen gewusst" : "Fragen richtig"}.${here.done ? "" : ` Ab ${stand.need} ist Schritt ${here.nr} geschafft.`}</p>
+      ${cta}
+      ${withBack ? `<a class="btn btn-soft btn-wide" href="${moduleHref(m)}">Zurück zum Modul</a>` : ""}
+      ${terms && !location.hash.endsWith("/training") ? `<a class="weg-mehr" href="${moduleHref(m, "training")}">Begriffe kurz üben (Zuordnen und Auswählen)</a>` : ""}
+    </div>`;
+}
+
+function viewModuleRound(m, tab) {
+  const terms = tab === "begriffe" || tab === "training";
+  const titel = terms ? "Begriffe merken" : "Wissen prüfen";
+  const nr = lernweg(m).steps.find((s) => s.titel === titel).nr;
+  return moduleSubView(m, { training: "Begriffe kurz üben", quiz: "Alle Fragen" }[tab] || titel, {
+    label: { training: "Kurz üben", quiz: "Alle Fragen" }[tab] || `Schritt ${nr}`,
+    html: `<div id="tabMount"></div>`,
+    mount(root) {
+      const el = root.querySelector("#tabMount");
+      const fromSearch = searchReturn && searchReturn.target === location.hash;
+      const run = { close: fromSearch ? searchReturn.hash : moduleHref(m) };
+      const finishQuiz = ({ extra }) => {
+        extra.innerHTML = roundEndHtml(m, titel, false);
+        extra.previousElementSibling.before(extra);
+        const wrong = el.querySelector('[data-action="wrong"]');
+        if (wrong) wrong.className = "btn btn-soft";
+        window.scrollTo(0, 0);
+      };
+      if (tab === "training") {
+        mountTraining(el, coreCards(m).map((c) => c.card), m.color, { run, onFinish: finishQuiz });
+        return;
+      }
+      if (!terms) {
+        const list = tab === "quiz" ? m.questions.map((q) => ({ q: normalizeQuestion(q) })) : quizRound(m);
+        mountQuiz(
+          el,
+          list.map(({ q }) => ({ q, color: m.color, group: m.title, href: moduleHref(m, "karten") })),
+          { color: m.color, run, onFinish: finishQuiz, onReshuffle: tab === "pruefen" ? render : undefined }
+        );
+        return;
+      }
+      const list = coreRound(m);
+      const end = () => el.insertAdjacentHTML("beforeend", roundEndHtml(m, titel, true));
+      if (!list.length) {
+        el.innerHTML = `<div class="result-banner is-pass"><span class="result-score">${icon("check")}</span><div><strong>Alle Kernkarten sitzen</strong><p>Gerade ist keine fällig. Wiederholungen kommen von selbst unter „Heute dran“.</p></div></div>`;
+        end();
+        return;
+      }
+      mountDeck(el, list, {
+        session: true,
+        color: m.color,
+        soft: m.softColor,
+        doneTitle: "Runde geschafft!",
+        run,
+        onDone: () => {
+          setRun(false);
+          end();
+          window.scrollTo(0, 0);
+          checkBadgesSoon(true);
+          announce("Runde geschafft.");
+        }
+      });
+    }
+  });
+}
+
+/* Schritt 1, klein: Fachgebiete, worum es geht, Lerntipps. */
+function viewModuleTips(m) {
+  const { areas } = lernweg(m);
+  const terms = moduleTermCount(m);
+  return moduleSubView(m, "Verstehen", {
+    label: "Lerntipps",
+    html: `
+      <div class="module-grid">${areas
+        .map((b) => {
+          const read = rundumTage(b.id) !== null;
+          return rowLink({ href: `#/rundum/${b.id}`, title: b.titel, text: read ? rundumStand(b.id).label : b.kurz, iconName: read ? "check" : "book", color: m.color });
+        })
+        .join("")}</div>
+      <h2 class="section-title spaced">Darum geht es</h2>
+      <article class="card"><p>${m.summary}</p></article>
+      <h2 class="section-title spaced">Lerntipps</h2>
+      <article class="card"><ul class="tips">${m.tips.map((t) => `<li>${t}</li>`).join("")}</ul></article>
+      ${terms ? `<a class="term-link weg-abstand" href="#/begriffe/wb-${m.id}">${icon("book")} ${plural(terms, "Fachbegriff", "Fachbegriffe")} dieses Moduls nachschlagen ${icon("arrowRight")}</a>` : ""}`
+  });
+}
+
+/* Schritt 4, klein: alle passenden Aufgaben und die Übungen. */
+function viewModuleApply(m) {
+  const { options } = lernweg(m);
+  return moduleSubView(m, options.length ? "Anwenden" : "Übungen", {
+    label: "Übungen",
+    text: options.length > 1 ? "Eine dieser Aufgaben genügt für Schritt 4." : "",
+    html: `
+      ${
+        options.length
+          ? `<div class="module-grid">${options
+              .map((o) =>
+                rowLink({ href: o.href, title: o.titel, text: `${o.art} · ${o.fertig ? "geschafft" : o.begonnen ? "angefangen" : "neu"}`, iconName: o.fertig ? "check" : o.art === "Werkstatt" ? "pencil" : "target", color: m.color })
+              )
+              .join("")}</div>
+            <h2 class="section-title spaced">Übungen</h2>`
+          : ""
+      }
+      <div class="stack">${m.exercises
+        .map((ex, i) => {
+          const e = typeof ex === "string" ? { title: `Übung ${i + 1}`, text: ex } : ex;
+          return `<article class="card exercise"><h3>${e.title}</h3><p>${e.text}</p></article>`;
+        })
+        .join("")}</div>`
+  });
 }
 
 function viewWbRandom() {
@@ -1986,11 +2560,12 @@ function mountExam(el, getPool = weiterbildungExamPool, count = EXAM_QUESTION_CO
       total: questions.length,
       pct,
       passed: pct >= EXAM_PASS_PERCENTAGE,
-      _ok: pct >= EXAM_PASS_PERCENTAGE && (saveJSON(SUCCESS_KEY, { ...loadJSON(SUCCESS_KEY, {}), pruefung: true }), checkBadgesSoon(), true),
+      _ok: pct >= EXAM_PASS_PERCENTAGE && (saveJSON(SUCCESS_KEY, { ...loadJSON(SUCCESS_KEY, {}), pruefung: true }), true),
       wrong,
       wbModules: [...byModule.entries()].sort((a, b) => b[1] - a[1])
     };
     draw();
+    checkBadgesSoon(true);
     el.querySelector(".exam-result")?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
@@ -2343,7 +2918,7 @@ function mountQuiz(el, rawItems, { color = "#2563eb", onReshuffle, record = true
     const pct = total ? Math.round((right / total) * 100) : 0;
     const wrongItems = items.filter((it, i) => scorable(it) && !(answers[i] && answers[i].correct));
     if (run) setRun(false);
-    checkBadgesSoon();
+    checkBadgesSoon(true);
     announce(`Runde geschafft. ${right} von ${total} richtig.`);
     el.innerHTML = `
       <div class="quiz" style="--c:${color};">
@@ -2474,7 +3049,7 @@ function mountQuiz(el, rawItems, { color = "#2563eb", onReshuffle, record = true
    Karteikarten
    ========================================================================== */
 
-function mountDeck(el, cards, { key = null, color = "#2563eb", soft = null, session = false, onDone = null, run = null } = {}) {
+function mountDeck(el, cards, { key = null, color = "#2563eb", soft = null, session = false, onDone = null, run = null, doneTitle = "Karten für heute geschafft!" } = {}) {
   if (!cards.length) {
     el.innerHTML = session
       ? `<div class="empty small">Heute keine Karten fällig. ${icon("check")}</div>`
@@ -2486,7 +3061,8 @@ function mountDeck(el, cards, { key = null, color = "#2563eb", soft = null, sess
   const ids = cards.map(cardId);
   let paused = loadPaused();
   let undo = null;
-  const dueIndices = () => cards.map((_, i) => i).filter((i) => isDue(ids[i]) && !paused[ids[i]]);
+  /* Gleiche Karten im selben Stapel sind zusammen nur einmal zu lernen. */
+  const dueIndices = () => uniqueBy(cards.map((_, i) => i).filter((i) => isDue(ids[i]) && !paused[ids[i]]), (i) => mainId(ids[i]));
   let mode = session ? "lernen" : dueIndices().length ? "lernen" : "alle";
   let order = [];
   let pos = 0;
@@ -2507,8 +3083,6 @@ function mountDeck(el, cards, { key = null, color = "#2563eb", soft = null, sess
     saveJSON(DECK_KEY, deckState);
   };
 
-  const knownCount = () => ids.filter((id) => knownCards.has(id)).length;
-
   const header = () => {
     if (session) return "";
     const due = dueIndices().length;
@@ -2518,7 +3092,7 @@ function mountDeck(el, cards, { key = null, color = "#2563eb", soft = null, sess
           <button type="button" class="${mode === "lernen" ? "is-active" : ""}" data-mode="lernen">Zu lernen <small>${due}</small></button>
           <button type="button" class="${mode === "alle" ? "is-active" : ""}" data-mode="alle">Alle <small>${cards.length}</small></button>
         </div>
-        <span class="deck-known">${icon("check")} ${knownCount()} gewusst</span>
+        <span class="deck-known">${icon("check")} ${ids.filter(isKnown).length} gewusst</span>
       </div>`;
   };
 
@@ -2565,11 +3139,12 @@ function mountDeck(el, cards, { key = null, color = "#2563eb", soft = null, sess
           ${undoHtml()}
           <div class="result-banner is-pass">
             <span class="result-score">${icon("check")}</span>
-            <div><strong>${session ? "Karten für heute geschafft!" : "Alles gelernt, was heute dran ist!"}</strong><p>${next ? `Nächste Wiederholung: ${next}.` : "Stark."}</p></div>
+            <div><strong>${session ? doneTitle : "Alles gelernt, was heute dran ist!"}</strong><p>${next ? `Nächste Wiederholung: ${next}.` : "Stark."}</p></div>
           </div>
           ${session ? "" : `<div class="quiz-nav wrap"><button class="btn btn-soft" type="button" data-mode="alle">Alle Karten ansehen</button></div>`}
         </div>`;
       if (session && onDone) onDone();
+      else checkBadgesSoon(true);
       return;
     }
 
@@ -2581,7 +3156,7 @@ function mountDeck(el, cards, { key = null, color = "#2563eb", soft = null, sess
     const card = cards[i];
     const c = card.color || color;
     const s = card.soft || soft || hexToSoft(c, 0.14);
-    const entry = srs[ids[i]];
+    const entry = srsOf(ids[i]);
     const isPaused = !!paused[ids[i]];
     const status = isPaused ? "Ausgesetzt" : !entry ? "Neu" : `Fach ${entry.box} von ${SRS_MAX_BOX}`;
     el.innerHTML = `
@@ -2646,11 +3221,8 @@ function mountDeck(el, cards, { key = null, color = "#2563eb", soft = null, sess
     const i = order[pos];
     if (btn.dataset.rate) {
       const r = Number(btn.dataset.rate);
-      srsRate(ids[i], r);
+      rateCard(ids[i], r);
       trackActivity("karte");
-      if (r >= 3) knownCards.add(ids[i]);
-      if (r === 1) knownCards.delete(ids[i]);
-      saveJSON(KNOWN_KEY, [...knownCards]);
       if (mode === "lernen" || session) {
         order.splice(pos, 1);
         if (r === 1) order.push(i);
@@ -2676,6 +3248,7 @@ function mountDeck(el, cards, { key = null, color = "#2563eb", soft = null, sess
       case "run-step":
         return run.step();
       case "pause": {
+        const before = savedPaused();
         setPaused({ ...cards[i], label: cards[i].label || document.title.replace(/ · Lernwelt$/, "") }, true);
         paused = loadPaused();
         const removed = mode === "lernen" || session;
@@ -2685,13 +3258,14 @@ function mountDeck(el, cards, { key = null, color = "#2563eb", soft = null, sess
           if (pos >= order.length) pos = 0;
         }
         resetCard();
-        undo = { i, at, removed };
+        undo = { i, at, removed, before };
         return draw();
       }
       case "undo": {
         if (!undo) return;
         const u = undo;
-        setPaused(cards[u.i], false);
+        saveJSON(PAUSED_KEY, u.before);
+        updateAppBadgeSoon();
         paused = loadPaused();
         if (u.removed) {
           order.splice(u.at, 0, u.i);
@@ -2774,6 +3348,312 @@ function viewMistakes() {
   };
 }
 
+/* ---------- Suche: erst die Antwort, dann die Treffer ---------- */
+
+const SEARCH_STEP = 10;
+/* Bis zu so vielen Treffern sind alle Gruppen offen. */
+const SEARCH_OPEN_MAX = 8;
+/* So lange muss das Tippen ruhen, bis Adresse und Ansage nachziehen. */
+const SEARCH_REST = 700;
+
+/* Rückweg aus einem Treffer: { hash, target, state } */
+let searchReturn = null;
+/* Solange die Suchseite steht: ihr Zustand für den Rückweg. */
+let searchSnapshot = null;
+
+const searchHash = (q) => {
+  try {
+    return q ? `#/suche/${encodeURIComponent(q)}` : "#/suche";
+  } catch (error) {
+    return "#/suche"; /* halbes Emoji o. ä. */
+  }
+};
+
+/* Für Vergleiche: klein, ohne HTML, Sonderzeichen entschlüsselt. */
+const searchFolded = new Map();
+function searchFold(html) {
+  let text = searchFolded.get(html);
+  if (text === undefined) {
+    text = foldText(html).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&nbsp;| /g, " ").replace(/­/g, "").trim();
+    searchFolded.set(html, text);
+  }
+  return text;
+}
+const searchKey = (text) => text.replace(/[^\p{L}\p{N}%+]+/gu, " ").trim();
+
+function searchTerms(query) {
+  const words = foldText(esc(query))
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"')
+    .split(" ")
+    .map((w) => w.replace(/^[^\p{L}\p{N}§+]+|[^\p{L}\p{N}%+§]+$/gu, ""))
+    .filter((w) => /[\p{L}\p{N}]/u.test(w));
+  const long = words.filter((w) => w.length > 1);
+  if (long.length) return long;
+  return words.length > 1 ? words : [];
+}
+
+const shortText = (text, max) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()} …` : text);
+const isWordChar = (c) => !!c && /[\p{L}\p{N}]/u.test(c);
+/* 3 = ganzes Wort, 2 = Wortanfang, 1 = mitten im Wort, 0 = nicht enthalten */
+function wordHit(text, term) {
+  let best = 0;
+  for (let i = text.indexOf(term); i >= 0; i = text.indexOf(term, i + 1)) {
+    if (isWordChar(text[i - 1])) best = best || 1;
+    else if (isWordChar(text[i + term.length])) best = Math.max(best, 2);
+    else return 3;
+  }
+  return best;
+}
+
+/* Rang eines Treffers: 0 = heißt genau so, 1–3 = im Titel (ganzes Wort, Wortanfang, Wortteil), 4–6 = im Text, -1 = kein Treffer. */
+function searchRank(record, terms, q, strict) {
+  if (q.names.has(record.key) || (q.flat && record.flat === q.flat)) return 0;
+  let rank = -1;
+  const inTitle = Math.min(...terms.map((t) => wordHit(record.title, t)));
+  if (inTitle) rank = 4 - inTitle;
+  else {
+    const worst = Math.min(...terms.map((t) => Math.max(wordHit(record.title, t), wordHit(record.text, t))));
+    if (worst) rank = 7 - worst;
+  }
+  /* Kurze Wörter wie „SEA“ zählen nicht mitten im Wort („Research“). */
+  if (rank > 0 && strict && terms.some((t) => t.length <= 3 && Math.max(wordHit(record.title, t), wordHit(record.text, t)) < 2)) rank = -1;
+  /* „Landing Page“ findet „Landingpage“, „EEAT“ findet „E-E-A-T“. */
+  if ((rank < 0 || rank > 3) && q.flat.length >= 4 && record.flat.includes(q.flat)) rank = record.flat.startsWith(q.flat) ? 2 : 3;
+  return rank;
+}
+
+const lookup = () => PLUGINS.find((p) => p.nachschlag).nachschlag;
+
+/* Alles Durchsuchbare in einheitlicher Form. Gleiches ist schon zusammengefasst. */
+function buildSearchIndex() {
+  const N = lookup();
+  const record = (base, titleHtml, textHtml) => {
+    const title = searchFold(titleHtml);
+    return { ...base, title, key: searchKey(title), flat: searchKey(title).replace(/ /g, ""), text: searchFold(textHtml) };
+  };
+
+  /* Begriffe: alle Erklärungen eines Begriffs sind ein Treffer. */
+  const begriffe = N.begriffe().map((b) => {
+    const titles = [...new Set([b.name, ...b.eintraege.map((e) => e.titel)])];
+    return record({ type: "begriffe", id: `b-${b.href}`, concept: b.c, name: b.name, entries: b.eintraege, href: b.href, color: b.color }, esc(titles.join(" · ")), esc(b.eintraege.map((e) => `${e.text} ${e.mehr}`).join(" · ")));
+  });
+
+  /* Karten: gleiche Vorderseite = ein Treffer mit mehreren Quellen. */
+  const cardGroups = new Map();
+  allCards().forEach((c) => {
+    const front = searchKey(searchFold(c.front));
+    const concept = N.genau(c.front);
+    const id = concept || front || c.front;
+    if (!cardGroups.has(id)) cardGroups.set(id, { concept, front: c.front, backs: new Map() });
+    const backs = cardGroups.get(id).backs;
+    const key = `${searchKey(searchFold(c.back))}`;
+    if (!backs.has(key)) backs.set(key, { front: c.front, back: c.back, sources: new Map() });
+    backs.get(key).sources.set(`${c.label}|${c.href}`, { label: c.label, href: c.href, color: c.color });
+  });
+  const karten = [...cardGroups.values()].map((g) => {
+    const backs = [...g.backs.values()];
+    const fronts = [...new Set(backs.map((b) => b.front))];
+    return record({ type: "karten", id: `k-${g.front}`, concept: g.concept, name: g.front, backs, sources: uniqueBy(backs.flatMap((b) => [...b.sources.values()]), (s) => s.label) }, fronts.join(" · "), backs.map((b) => b.back).join(" · "));
+  });
+
+  /* Fragen: dieselbe Frage in mehreren Bereichen ist ein Treffer. */
+  const questionGroups = new Map();
+  allQuestions().forEach((e) => {
+    const id = questionId(e.q);
+    if (!questionGroups.has(id)) questionGroups.set(id, { q: e.q, sources: [] });
+    const list = questionGroups.get(id).sources;
+    if (!list.some((s) => s.label === e.label)) list.push({ label: e.label, href: e.href, color: e.color });
+  });
+  const fragen = [...questionGroups].map(([id, g]) =>
+    record({ type: "fragen", id: `f-${id}`, q: g.q, sources: g.sources }, g.q.prompt, `${(g.q.options || []).join(" ")} ${solutionText(g.q)} ${g.q.explanation || ""}`)
+  );
+
+  /* Fachgebiete ohne ihre Begriffe, die stehen schon oben. */
+  const rundum = rundumSearchHits(() => true)
+    .map((h) => ({ h, href: rundumHitHref(h) }))
+    .filter((x) => !x.href.endsWith("/begriffe"))
+    .map(({ h, href }) => record({ type: "rundum", id: `r-${href}-${h.titel}`, name: h.titel, body: h.text, href, sources: [{ label: h.b.titel, color: rundumGruppe(h.b).color }] }, esc(h.titel), esc(h.text)));
+
+  /* Anwenden: Die Plugins prüfen selbst, gemerkt werden Titel und durchsuchter Text. */
+  const anwenden = [];
+  let seen = [];
+  pluginCall("suche", (text) => {
+    seen.push(text);
+    return true;
+  })
+    .flat()
+    .filter((h) => h && h.href && h.titel)
+    .forEach((h) => {
+      const raw = seen.find((t) => t.includes(h.titel) && t.includes(h.text || h.titel)) || `${h.titel} ${h.text || ""}`;
+      anwenden.push(record({ type: "anwenden", id: `a-${h.href}`, name: h.titel, body: h.text || "", href: h.href, sources: [{ label: h.quelle, color: h.color || "#2563eb" }] }, esc(h.titel), esc(raw)));
+    });
+  seen = [];
+
+  return { begriffe, karten, fragen, rundum, anwenden };
+}
+
+const SEARCH_GROUPS = [
+  { key: "begriffe", title: "Begriffe", iconName: "book" },
+  { key: "karten", title: "Karten", iconName: "cards" },
+  { key: "fragen", title: "Fragen", iconName: "quiz" },
+  { key: "rundum", title: "Fachgebiete", iconName: "mindmap" },
+  { key: "anwenden", title: "Anwenden", iconName: "target" }
+];
+
+function runSearch(index, query, onlyStrict = false) {
+  const terms = searchTerms(query);
+  if (!terms.length) return { query, empty: true };
+  const N = lookup();
+  /* „Was ist SEO?“ fragt nach „SEO“. */
+  const asked = query.replace(/^\s*was (ist|sind|bedeutet|heißt|heisst)\s+((ein|eine|einen|der|die|das)\s+)?/i, "").replace(/[?!.\s]+$/, "") || query;
+  const found = N.nachschlagen(asked);
+  const choices = found.auswahl || [];
+  const answer = found.antwort || null;
+  const helper = PLUGINS.find((p) => p.fuerBegriff);
+  if (answer && helper) answer.tool = helper.fuerBegriff([asked, ...answer.namen]);
+
+  const key = searchKey(searchFold(esc(query)));
+  const q = { names: new Set([key, ...(answer ? answer.namen : [])]), flat: key.replace(/ /g, "") };
+  /* Was schon in der Karte oder Auswahl steht, kommt darunter nicht noch einmal. */
+  const shownConcepts = new Set([answer && answer.seite, ...choices.map((a) => a.seite)].filter(Boolean));
+  const shownLinks = new Set([answer && answer.href, answer && answer.tool && answer.tool.href, ...choices.map((a) => a.href)].filter(Boolean));
+
+  const collect = (strict) =>
+    SEARCH_GROUPS.map((g) => {
+      const items = [];
+      index[g.key].forEach((r) => {
+        if (r.type === "begriffe" && shownConcepts.has(r.concept)) return;
+        if (r.href && shownLinks.has(r.href)) return;
+        let rank = searchRank(r, terms, q, strict);
+        if (r.type === "karten" && answer && answer.begriff && r.concept === answer.begriff) rank = 0;
+        if (rank >= 0) items.push({ r, rank });
+      });
+      items.sort((a, b) => a.rank - b.rank || a.r.title.length - b.r.title.length || (a.r.title < b.r.title ? -1 : 1));
+      return { ...g, items: items.map((x) => x.r), best: items.length ? items[0].rank : 99 };
+    }).filter((g) => g.items.length);
+
+  let groups = collect(true);
+  if (!groups.length && !answer && !choices.length && !onlyStrict) groups = collect(false);
+  const total = groups.reduce((n, g) => n + g.items.length, 0);
+  return { query, terms, answer, choices, groups, total };
+}
+
+function searchOpenGroups(result) {
+  if (result.total <= SEARCH_OPEN_MAX) return result.groups.map((g) => g.key);
+  if (result.answer || result.choices.length) return [];
+  /* Ohne Antwort ist wenigstens die Gruppe mit dem besten Treffer offen. */
+  const best = [...result.groups].sort((a, b) => a.best - b.best)[0];
+  return best ? [best.key] : [];
+}
+
+const sourceChip = (s) => `<span class="source" style="--c:${s.color};">${s.html || esc(s.label)}</span>`;
+/* Die Bereichsnamen der Karten und Fragen sind bereits HTML. */
+const htmlSource = (s) => sourceChip({ ...s, html: s.label });
+const hitLink = (href, label, color = "") => `<a class="hit-link" href="${esc(href)}"${color ? ` style="--c:${color};"` : ""}>${label} ${icon("arrowRight")}</a>`;
+
+function sourceChips(list, html) {
+  const shown = list.slice(0, 2).map(html ? htmlSource : sourceChip).join("");
+  return `<span class="q-meta">${shown}${list.length > 2 ? `<span class="hit-more">+ ${list.length - 2} weitere</span>` : ""}</span>`;
+}
+
+function explanationHtml(e, ownTitle) {
+  return `<div class="hit-part">${ownTitle && e.titel !== ownTitle ? `<strong>${esc(e.titel)}</strong>` : ""}<p>${esc(e.text)}</p>${e.mehr ? `<p class="hit-extra">${esc(e.mehr)}</p>` : ""}${hitLink(e.href, esc(e.quelle))}</div>`;
+}
+
+function searchHitHtml(r, open) {
+  if (r.type === "rundum" || r.type === "anwenden") {
+    return `<a class="card hit hit-page" href="${esc(r.href)}">${sourceChips(r.sources)}<strong>${esc(r.name)}</strong><p>${esc(shortText(r.body, 180))}</p></a>`;
+  }
+  let head;
+  let body;
+  if (r.type === "begriffe") {
+    const sources = uniqueBy(r.entries.map((e) => ({ label: e.quelle, color: e.color })), (s) => s.label);
+    const texts = uniqueBy(r.entries, (e) => `${e.titel}|${e.text}`);
+    head = `${sourceChips(sources)}<strong>${esc(r.name)}</strong>`;
+    body = `${texts.map((e) => explanationHtml(e, r.name)).join("")}${r.href ? hitLink(r.href, "Alles dazu") : ""}`;
+  } else if (r.type === "karten") {
+    head = `${sourceChips(r.sources, true)}<strong>${r.name}</strong>`;
+    body = r.backs
+      .map(
+        (b) =>
+          `<div class="hit-part">${b.front !== r.name ? `<strong>${b.front}</strong>` : ""}<p>${b.back}</p>${[...b.sources.values()].map((s) => hitLink(s.href, s.href.startsWith("#/verknuepfung/") ? "Alles dazu" : r.sources.length > 1 ? s.label : "Zu den Karteikarten")).join("")}</div>`
+      )
+      .join("");
+  } else {
+    const q = r.q;
+    const solution = q.type === "open" ? q.sample : `<strong>Richtig:</strong> ${solutionText(q)}${q.explanation ? `<br />${q.explanation}` : ""}`;
+    head = `${sourceChips(r.sources, true)}<strong>${q.prompt}</strong>`;
+    body = `<div class="hit-part"><p>${solution}</p>${r.sources.map((s) => hitLink(s.href, r.sources.length > 1 ? `Zum Quiz: ${s.label}` : "Zum Quiz")).join("")}</div>`;
+  }
+  return `<details class="card hit" data-hit="${esc(r.id)}"${open ? " open" : ""}><summary>${head}</summary>${body}</details>`;
+}
+
+function answerHtml(a, query, openMore) {
+  const e = a.eintrag;
+  const f = a.formel;
+  /* Steht die Formel in der Karte, wiederholt der Zusatztext sie nur. */
+  const extra = e.mehr && !(f && /formel|beispiel:|÷|=/i.test(e.mehr)) ? e.mehr : "";
+  const short = a.name.includes(" / ") ? "" : a.name.replace(/\s*\([^)]*\)\s*$/, "") || a.name;
+  const formula = f && `${f.name} = ${f.formel}`;
+  return `
+    <article class="card answer" aria-labelledby="answerTitle" style="--c:${a.color};">
+      <p class="eyebrow">Antwort</p>
+      <h2 id="answerTitle">${esc(a.name)}</h2>
+      <p class="answer-text">${esc(e.text)}</p>
+      ${extra ? `<p class="answer-extra">${esc(extra)}</p>` : ""}
+      ${f ? `<div class="answer-formula"><code>${esc(formula)}</code><span>Beispiel: ${esc(f.beispiel)}</span></div>` : ""}
+      <div class="answer-actions">
+        ${a.tool ? `<a class="btn btn-primary" href="${esc(a.tool.href)}">${esc(a.tool.label)}</a>` : ""}
+        <a class="btn ${a.tool ? "btn-soft" : "btn-primary"}" href="${esc(a.href)}">${a.nurFormel ? "Zur Formel" : short ? `Alles zu ${esc(short)}` : "Alles dazu"}</a>
+      </div>
+      ${
+        a.weitere.length
+          ? `<details class="answer-more" data-hit="answer"${openMore ? " open" : ""}><summary>${plural(a.weitere.length, "weitere Erklärung", "weitere Erklärungen")} ${icon("chevRight")}</summary>${a.weitere.map((x) => explanationHtml(x, a.name)).join("")}</details>`
+          : ""
+      }
+      ${e.quelle ? hitLink(e.href, `Quelle: ${esc(e.quelle)}`) : ""}
+    </article>`;
+}
+
+function choicesHtml(result) {
+  return `
+    <section class="card answer-choices" aria-labelledby="choiceTitle">
+      <h2 id="choiceTitle">${result.choices.length > 1 ? `„${esc(result.query)}“ kann Verschiedenes heißen` : "Meinst du das?"}</h2>
+      ${result.choices.map((a) => `<a class="answer-choice" href="${esc(a.href)}" style="--c:${a.color};"><span><strong>${esc(a.name)}</strong><span>${esc(a.eintrag.text)}${a.nurFormel ? ` ${esc(a.formel.formel)}` : ""}</span></span>${icon("arrowRight")}</a>`).join("")}
+    </section>`;
+}
+
+/* Kein Treffer: ähnliche Begriffe, einzelne Wörter, Wege zum Stöbern. */
+function nothingFoundHtml(index, result) {
+  const N = lookup();
+  const link = (q, n = 0) => `<a class="chip" href="${esc(searchHash(q))}">${esc(q)}${n ? ` <small>${n}</small>` : ""}</a>`;
+  const words = result.terms.length > 1 ? uniqueBy(result.terms, (t) => t) : [];
+  const parts = words.map((w) => [w, runSearch(index, w, true)]).filter(([, r]) => !r.empty && (r.total || r.answer || r.choices.length));
+  const similar = uniqueBy([...N.aehnliche(result.query), ...words.filter((w) => !parts.some(([p]) => p === w)).flatMap((w) => N.aehnliche(w, 2))], (x) => x).slice(0, 5);
+  return `
+    <div class="empty small search-none">
+      <h2>Keine Treffer für „${esc(shortText(result.query, 60))}“</h2>
+      ${similar.length ? `<p>Meintest du:</p><div class="search-chips">${similar.map((s) => link(s)).join("")}</div>` : ""}
+      ${parts.length ? `<p>Einzeln gibt es Treffer:</p><div class="search-chips">${parts.map(([w, r]) => link(w, r.total + (r.answer ? 1 : r.choices.length))).join("")}</div>` : ""}
+      ${!similar.length && !parts.length ? "<p>Prüfe die Schreibweise oder nimm ein kürzeres Wort.</p>" : ""}
+      <p>Oder stöbern:</p>
+      <div class="search-chips"><a class="chip" href="#/begriffe">Begriffe</a><a class="chip" href="#/rundum">Fachgebiete</a><a class="chip" href="#/formeln">Formeln & Anleitungen</a></div>
+    </div>`;
+}
+
+/* Weg zur Seite des Begriffs, zu dem ein Glossareintrag gehört. Nur über die ID, Namen sind nicht eindeutig. */
+function glossaryHref(e) {
+  return lookup().seite(lookup().zuEintrag(e.id));
+}
+
+function searchSummary(result) {
+  if (result.empty) return "";
+  const n = result.total;
+  const first = result.answer ? `Antwort: ${result.answer.name}. ` : result.choices.length > 1 ? `${result.choices.length} Bedeutungen. ` : result.choices.length ? "Ein ähnlicher Begriff. " : "";
+  if (!n) return first || `Keine Treffer für ${result.query}.`;
+  return `${first}${first ? plural(n, "weiterer Treffer", "weitere Treffer") : plural(n, "Treffer", "Treffer")} für ${result.query}.`;
+}
+
 function viewSearch(rawQuery) {
   const query = rawQuery.trim();
   return {
@@ -2781,40 +3661,215 @@ function viewSearch(rawQuery) {
     back: "#/",
     crumbs: [{ label: "Start", href: "#/" }, { label: "Suche" }],
     html: `
+      <h1 class="sr-only">Suche</h1>
       <form class="search-box" id="searchForm" role="search">
         ${icon("search")}
-        <input id="searchInput" type="search" placeholder="Begriff suchen, z. B. E-E-A-T, Conversion, DSGVO …" value="${esc(query)}" autocomplete="off" enterkeyhint="search" />
+        <input id="searchInput" type="search" aria-label="Alles durchsuchen" placeholder="Begriff suchen, z. B. ROAS" value="${esc(query)}" maxlength="120" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" />
       </form>
       <div id="searchResults"></div>`,
     mount(root) {
-      const input = root.querySelector("#searchInput");
-      const results = root.querySelector("#searchResults");
-      let timer = null;
-
-      const run = () => {
-        const q = input.value.trim();
-        history.replaceState(null, "", q ? `#/suche/${encodeURIComponent(q)}` : "#/suche");
-        results.innerHTML = renderSearchResults(q);
-      };
-
-      root.querySelector("#searchForm").addEventListener("submit", (event) => {
-        event.preventDefault();
-        input.blur();
-        run();
-      });
-      input.addEventListener("input", () => {
-        clearTimeout(timer);
-        timer = setTimeout(run, 180);
-      });
-      results.innerHTML = renderSearchResults(query);
-      if (!query) input.focus();
-    }
+      mountSearch(root.querySelector("#searchForm"), root.querySelector("#searchInput"), root.querySelector("#searchResults"), query);
+    },
+    after: (from) => restoreSearch(from)
   };
 }
 
-const SEARCH_LIMIT = 40;
+function mountSearch(form, input, results, firstQuery) {
+  let index = null;
+  let result = null;
+  let open = new Set();
+  let openHits = new Set();
+  let shown = {};
+  let drawTimer = null;
+  let restTimer = null;
 
-/* Passender Reiter zu einem Rundum-Treffer. Der Text unterscheidet gleichnamige Stellen. */
+  const group = (key) => result.groups.find((g) => g.key === key);
+  const itemsHtml = (g, from) => {
+    const to = shown[g.key] || SEARCH_STEP;
+    const rest = g.items.length - to;
+    return (
+      g.items.slice(from, to).map((r) => searchHitHtml(r, openHits.has(r.id))).join("") +
+      (rest > 0 ? `<button class="btn btn-soft search-more" type="button" data-more="${g.key}">${plural(Math.min(rest, SEARCH_STEP * 2), "weiteren Treffer", "weitere Treffer")} zeigen</button>` : "")
+    );
+  };
+  const fill = (el) => {
+    const g = group(el.dataset.group);
+    const box = el.querySelector("[data-items]");
+    if (g && !box.childElementCount) box.innerHTML = itemsHtml(g, 0);
+  };
+
+  function draw() {
+    if (result.empty) {
+      const some = input.value.trim().length > 0;
+      results.innerHTML = `<p class="hint">${some ? "Gib mindestens zwei Buchstaben oder Ziffern ein." : "Durchsucht Begriffe, Karten, Fragen, Fachgebiete und alles zum Anwenden. Zu einem Fachbegriff steht die Erklärung ganz oben."}</p>`;
+      return;
+    }
+    const { answer, choices, groups } = result;
+    if (!answer && !choices.length && !groups.length) {
+      results.innerHTML = nothingFoundHtml(index, result);
+      return;
+    }
+    results.innerHTML = `
+      ${answer ? answerHtml(answer, result.query, openHits.has("answer")) : ""}
+      ${choices.length ? choicesHtml(result) : ""}
+      ${groups.length ? `<p class="search-count">${answer || choices.length ? `Außerdem ${plural(result.total, "Treffer", "Treffer")}` : `${plural(result.total, "Treffer", "Treffer")}`}</p>` : ""}
+      ${groups
+        .map(
+          (g) => `
+        <details class="search-group" data-group="${g.key}"${open.has(g.key) ? " open" : ""}>
+          <summary><h2>${icon(g.iconName)} ${g.title} <small class="count">${g.items.length}</small></h2>${icon("chevRight")}</summary>
+          <div class="stack" data-items>${open.has(g.key) ? itemsHtml(g, 0) : ""}</div>
+        </details>`
+        )
+        .join("")}`;
+  }
+
+  const alive = () => input.isConnected && location.hash.startsWith("#/suche");
+  const keepAddress = () => {
+    if (!alive()) return;
+    const hash = searchHash(input.value.trim());
+    if (hash === location.hash) return;
+    try {
+      history.replaceState(null, "", hash);
+      lastHash = location.hash;
+    } catch (error) {
+      /* Safari begrenzt schnelle Wechsel, die Suche selbst funktioniert trotzdem */
+    }
+  };
+  const say = () => alive() && announce(searchSummary(result));
+
+  /* Nur neu zeichnen, wenn sich die Eingabe wirklich geändert hat. */
+  function search(state) {
+    clearTimeout(drawTimer);
+    drawTimer = null;
+    const q = input.value.trim();
+    if (!index) index = buildSearchIndex();
+    if (result && result.query === q && !state) return;
+    result = runSearch(index, q);
+    open = new Set(state ? state.open : result.empty ? [] : searchOpenGroups(result));
+    openHits = new Set(state ? state.hits : []);
+    shown = state ? { ...state.shown } : {};
+    draw();
+  }
+  const rest = () => {
+    clearTimeout(restTimer);
+    restTimer = setTimeout(() => {
+      keepAddress();
+      say();
+    }, SEARCH_REST);
+  };
+
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    search();
+    keepAddress();
+    input.blur();
+    rest();
+  });
+  input.addEventListener("input", () => {
+    clearTimeout(drawTimer);
+    drawTimer = setTimeout(search, 40);
+    rest();
+  });
+
+  results.addEventListener("click", (event) => {
+    const more = event.target.closest("[data-more]");
+    if (more) {
+      const g = group(more.dataset.more);
+      const from = shown[g.key] || SEARCH_STEP;
+      shown[g.key] = from + SEARCH_STEP * 2;
+      more.insertAdjacentHTML("afterend", itemsHtml(g, from));
+      const next = more.nextElementSibling;
+      more.remove();
+      (next.querySelector("summary") || next).focus({ preventScroll: true });
+      return;
+    }
+    const summary = event.target.closest(".search-group > summary");
+    if (summary) fill(summary.parentElement);
+  });
+  /* „toggle“ steigt nicht auf, deshalb beim Absteigen mitlesen. */
+  results.addEventListener(
+    "toggle",
+    (event) => {
+      const el = event.target;
+      if (!el.isConnected) return;
+      if (el.dataset.group) {
+        if (el.open) fill(el);
+        if (el.open) open.add(el.dataset.group);
+        else open.delete(el.dataset.group);
+      } else if (el.dataset.hit) {
+        if (el.open) openHits.add(el.dataset.hit);
+        else openHits.delete(el.dataset.hit);
+      }
+    },
+    true
+  );
+
+  searchSnapshot = {
+    input,
+    results,
+    leave() {
+      if (drawTimer) search();
+      clearTimeout(restTimer);
+      keepAddress();
+      const opened = (sel, name) => [...results.querySelectorAll(`${sel}[open]`)].map((el) => el.dataset[name]);
+      const active = document.activeElement && document.activeElement.closest && document.activeElement.closest("a[href]");
+      return { query: input.value.trim(), open: opened("[data-group]", "group"), hits: opened("[data-hit]", "hit"), shown: { ...shown }, y: window.scrollY, width: window.innerWidth, focus: active ? active.getAttribute("href") : "" };
+    },
+    restore(state) {
+      if (state.query !== input.value.trim()) return;
+      search(state);
+      window.scrollTo(0, state.y);
+      const link = state.focus && [...results.querySelectorAll("a[href]")].find((a) => a.getAttribute("href") === state.focus);
+      if (link) {
+        link.focus({ preventScroll: true });
+        const box = link.getBoundingClientRect();
+        if (box.bottom < 70 || box.top > window.innerHeight - 70) link.scrollIntoView({ block: "center" });
+      }
+    }
+  };
+
+  if (firstQuery) {
+    search();
+    rest();
+  } else {
+    result = { query: "", empty: true };
+    draw();
+    input.focus();
+    /* Nach dem ersten Bild vorbereiten, damit schon der erste Buchstabe schnell ist. */
+    setTimeout(() => {
+      if (alive() && !index) index = buildSearchIndex();
+    }, 60);
+  }
+}
+
+/* Vor dem Verlassen der Suche merken, wie sie aussah: im Verlauf (Zurück-Geste) und für den Zurück-Knopf. */
+document.addEventListener(
+  "click",
+  (event) => {
+    const a = event.target.closest && event.target.closest('a[href^="#/"]');
+    if (!a || !searchSnapshot || !searchSnapshot.input.isConnected) return;
+    a.focus({ preventScroll: true });
+    const state = searchSnapshot.leave();
+    try {
+      history.replaceState({ suche: state }, "", location.hash);
+    } catch (error) {
+      /* dann eben ohne */
+    }
+    const inResults = searchSnapshot.results.contains(a) && !a.hash.startsWith("#/suche");
+    searchReturn = inResults ? { hash: searchHash(state.query), target: a.hash, state } : null;
+  },
+  true
+);
+
+function restoreSearch(from) {
+  if (!searchSnapshot) return;
+  const saved = history.state && history.state.suche;
+  if (saved) searchSnapshot.restore(saved);
+  else if (searchReturn && from === searchReturn.target) searchSnapshot.restore(searchReturn.state);
+}
+
+/* Passender Reiter zu einem Treffer in den Fachgebieten. Der Text unterscheidet gleichnamige Stellen. */
 function rundumHitHref({ b, titel, text }) {
   const base = `#/rundum/${b.id}`;
   if (titel === b.titel && text === `${b.kurz} ${b.merke}`) return base;
@@ -2822,89 +3877,6 @@ function rundumHitHref({ b, titel, text }) {
   if (b.begriffe.some(([t, k, e]) => t === titel && text === `${k}${e ? ` ${e}` : ""}`)) return `${base}/begriffe`;
   const n = b.bloecke.findIndex((x) => x.titel === titel);
   return n >= 0 ? `${base}/bild/${n}` : base;
-}
-
-function renderSearchResults(query) {
-  const terms = foldText(query).split(" ").filter((t) => t.length > 1);
-  if (!terms.length) {
-    return `<p class="hint">Durchsucht alle Karteikarten und Fragen aus der Weiterbildung und deinen Themen.</p>`;
-  }
-  const matches = (text) => {
-    const folded = foldText(text);
-    return terms.every((t) => folded.includes(t));
-  };
-
-  const glossHits = glossaryEntries().filter((e) => matches(`${e.begriff} ${e.kurz} ${e.mehr}`));
-  const cards = allCards().filter((c) => matches(`${c.front} ${c.back}`));
-  const questions = allQuestions().filter((e) =>
-    matches(`${e.q.prompt} ${(e.q.options || []).join(" ")} ${solutionText(e.q)} ${e.q.explanation || ""}`)
-  );
-
-  const rundumHits = rundumSearchHits(matches);
-  const pluginHits = pluginCall("suche", matches).flat();
-
-  if (!glossHits.length && !cards.length && !questions.length && !rundumHits.length && !pluginHits.length) {
-    return `<div class="empty small">Nichts gefunden für „${esc(query)}“.</div>`;
-  }
-
-  const cardMarkup = cards
-    .slice(0, SEARCH_LIMIT)
-    .map(
-      (c) => `
-        <details class="card hit">
-          <summary>
-            <span class="q-meta"><span class="source" style="--c:${c.color};">${c.label}</span></span>
-            <strong>${c.front}</strong>
-          </summary>
-          <p>${c.back}</p>
-          <a class="hit-link" href="${c.href}">Zu den Karteikarten ${icon("arrowRight")}</a>
-        </details>`
-    )
-    .join("");
-
-  const questionMarkup = questions
-    .slice(0, SEARCH_LIMIT)
-    .map((e) => {
-      const q = e.q;
-      const answer =
-        q.type === "open"
-          ? q.sample
-          : `<strong>Richtig:</strong> ${solutionText(q)}${q.explanation ? `<br />${q.explanation}` : ""}`;
-      return `
-        <details class="card hit">
-          <summary>
-            <span class="q-meta"><span class="source" style="--c:${e.color};">${e.label}</span></span>
-            <strong>${q.prompt}</strong>
-          </summary>
-          <p>${answer}</p>
-          <a class="hit-link" href="${e.href}">Zum Quiz ${icon("arrowRight")}</a>
-        </details>`;
-    })
-    .join("");
-
-  const more = (n) => (n > SEARCH_LIMIT ? `<p class="hint">… und ${n - SEARCH_LIMIT} weitere. Grenze die Suche mit einem zweiten Begriff ein.</p>` : "");
-
-  const termMarkup = glossHits
-    .slice(0, SEARCH_LIMIT)
-    .map((e) => `<details class="card hit"><summary><span class="q-meta"><span class="source" style="--c:${e.color};">${esc(e.quelle)}</span></span><strong>${esc(e.begriff)}</strong></summary><p>${esc(e.kurz)}${e.mehr ? `<br />${esc(e.mehr)}` : ""}</p><a class="hit-link" href="#/begriffe/${encodeURIComponent(e.bereich === "wb" ? e.gruppe : e.bereich)}">Im Glossar ${icon("arrowRight")}</a></details>`)
-    .join("");
-
-  const rundumMarkup = rundumHits
-    .slice(0, SEARCH_LIMIT)
-    .map((h) => `<details class="card hit"><summary><span class="q-meta"><span class="source" style="--c:${rundumGruppe(h.b).color};">${esc(h.b.titel)}</span></span><strong>${esc(h.titel)}</strong></summary><p>${esc(h.text)}</p><a class="hit-link" href="${rundumHitHref(h)}">Zur Stelle ${icon("arrowRight")}</a></details>`)
-    .join("");
-
-  const pluginMarkup = pluginHits
-    .slice(0, SEARCH_LIMIT)
-    .map((h) => `<a class="card hit" style="display:block;text-decoration:none;" href="${esc(h.href)}"><span class="q-meta"><span class="source" style="--c:${h.color || "#2563eb"};">${esc(h.quelle)}</span></span><strong>${esc(h.titel)}</strong><p>${esc(h.text || "")}</p></a>`)
-    .join("");
-
-  return `
-    ${pluginHits.length ? `<h2 class="section-title">${icon("target")} Anwenden <small class="count">${pluginHits.length}</small></h2><div class="stack">${pluginMarkup}</div>${more(pluginHits.length)}` : ""}
-    ${rundumHits.length ? `<h2 class="section-title">${icon("mindmap")} Marketing rundum <small class="count">${rundumHits.length}</small></h2><div class="stack">${rundumMarkup}</div>${more(rundumHits.length)}` : ""}
-    ${glossHits.length ? `<h2 class="section-title${rundumHits.length ? " spaced" : ""}">${icon("book")} Begriffe <small class="count">${glossHits.length}</small></h2><div class="stack">${termMarkup}</div>${more(glossHits.length)}` : ""}
-    ${cards.length ? `<h2 class="section-title${glossHits.length || rundumHits.length ? " spaced" : ""}">${icon("cards")} Karteikarten <small class="count">${cards.length}</small></h2><div class="stack">${cardMarkup}</div>${more(cards.length)}` : ""}
-    ${questions.length ? `<h2 class="section-title spaced">${icon("quiz")} Fragen <small class="count">${questions.length}</small></h2><div class="stack">${questionMarkup}</div>${more(questions.length)}` : ""}`;
 }
 
 /* ==========================================================================
@@ -2917,7 +3889,7 @@ const THEMA_SECTIONS = [
   { key: "videouebersicht", title: "Videoübersicht", short: "Videoübersicht", iconName: "film", color: "#059669", items: (t) => (t.videos || []).filter((v) => v.art !== "kurz") },
   { key: "praesentation", title: "Präsentation", short: "Präsentation", iconName: "slides", color: "#db2777", items: (t) => t.praesentationen || [] },
   { key: "mindmap", title: "Mindmap", short: "Mindmap", iconName: "mindmap", color: "#7c3aed", items: (t) => t.mindmaps || [] },
-  { key: "begriffe", title: "Begriffe A–Z", short: "Begriffe", iconName: "book", color: "#0f766e", items: (t) => t.begriffe || [] },
+  { key: "begriffe", title: "Begriffe", short: "Begriffe", iconName: "book", color: "#0f766e", items: (t) => t.begriffe || [] },
   { key: "lernkarten", title: "Lernkarten", short: "Lernkarten", iconName: "cards", color: "#c2410c", items: (t) => t.lernkarten || [] },
   { key: "quiz", title: "Quiz", short: "Quiz", iconName: "quiz", color: "#0e7490", items: (t) => t.quiz || [] },
   {
@@ -2951,7 +3923,7 @@ function sectionMeta(section, items) {
     case "training":
       return "10 gemischte Aufgaben";
     case "begriffe":
-      return plural(items.length, "Fachbegriff", "Fachbegriffe");
+      return plural(items.length, "Begriff", "Begriffe");
     case "tabelle":
       return items.length === 1 ? `${(items[0].zeilen || []).length} Zeilen` : plural(items.length, "Tabelle", "Tabellen");
     default: {
@@ -3010,7 +3982,8 @@ function viewThema(id, sectionKey) {
     html: `
       ${pageHead({ eyebrow: t.titel, title: section.title, color: section.color })}
       ${view.html}`,
-    mount: view.mount
+    mount: view.mount,
+    after: view.after
   };
 }
 
@@ -3148,14 +4121,8 @@ function renderSection(t, section, items) {
         }
       };
 
-    case "begriffe": {
-      const entries = glossaryEntries().filter((e) => e.bereich === t.id);
-      const base = `#/begriffe/${encodeURIComponent(t.id)}`;
-      return {
-        html: `<div class="glossary-tools"><form class="search-box" role="search" onsubmit="return false;">${icon("search")}<input id="glossarySearch" type="search" placeholder="Begriff filtern …" autocomplete="off" /></form><div class="glossary-learn"><a class="btn btn-primary" style="--c:#0f766e;" href="${base}/lernen">${icon("cards")} Lernen</a><a class="btn btn-soft" href="${base}/training">${icon("shuffle")} Training</a></div></div><div id="glossaryList">${glossaryListHtml(entries, starredTerms())}</div>`,
-        mount: (root) => wireGlossary(root)
-      };
-    }
+    case "begriffe":
+      return termList(t.id);
 
     case "training":
       return {
@@ -3270,29 +4237,53 @@ function bestStreak(act) {
   return best;
 }
 
-function viewStats(focus = "") {
-  const act = loadJSON(ACTIVITY_KEY, {});
-  const entries = Object.values(act);
-  const totalQuestions = entries.reduce((s, e) => s + (e.f || 0), 0);
-  const totalRight = entries.reduce((s, e) => s + (e.r || 0), 0);
-  const rate = totalQuestions ? Math.round((totalRight / totalQuestions) * 100) : 0;
+/* ---------- Fortschritt ---------- */
 
-  const stats = [
-    [currentStreak(act), "Tage in Folge"],
-    [bestStreak(act), "beste Serie"],
-    [totalQuestions, "Fragen beantwortet"],
-    [`${rate} %`, "richtig"],
-    [knownCards.size, "Karten gewusst"],
-    [mistakeEntries().length, "offene Fehler"],
-    [entries.reduce((s, e) => s + (e.p || 0), 0), "Fokus-Einheiten"],
-    [`${loadJSON(BADGE_KEY, []).length}/${BADGES.length}`, "Abzeichen"]
-  ]
-    .map(([n, l]) =>
-      l === "offene Fehler" && n
-        ? `<a class="stat" href="#/fehler"><strong>${n}</strong><span>${l} üben ›</span></a>`
-        : `<div class="stat"><strong>${n}</strong><span>${l}</span></div>`
-    )
-    .join("");
+const AREAS_SHOWN = 10;
+const HEALTH_ORDER = ["rot", "gelb", "grau", "gruen"];
+
+/* Alle Bereiche mit Ampel und Stand: Module mit ihrem Schritt, Themen mit ihren Karten. */
+function areaRows() {
+  return allGroupHealth().map((r) => {
+    if (r.module) {
+      const weg = lernweg(r.module);
+      const manual = learnedModules.has(r.module.id) && !weg.complete;
+      return { ...r, begun: r.health.status !== "grau" || weg.begun || manual, stand: manual ? "Gelernt" : weg.label.replace(" geschafft", "") };
+    }
+    const known = r.cards.filter(isKnown).length;
+    return { ...r, begun: r.health.status !== "grau", stand: r.cards.length ? `${known} von ${plural(r.cards.length, "Karte", "Karten")}` : r.health.label };
+  });
+}
+
+function areaRowHtml(r) {
+  const label = r.begun && r.health.status === "grau" ? "Angefangen" : r.health.label;
+  return `<a class="area-row" href="${r.href}"><span class="sr-only">${label}: </span><span class="health health-${r.health.status}" aria-hidden="true"></span><span class="prog-name">${r.name}</span><span class="area-stand">${r.stand}</span></a>`;
+}
+
+function viewStats() {
+  const s = buildTodaySession();
+  const act = loadJSON(ACTIVITY_KEY, {});
+  const totals = badgeStats();
+  const totalRight = Object.values(act).reduce((sum, e) => sum + (e.r || 0), 0);
+  const openMistakes = mistakeEntries().length;
+  const rows = areaRows();
+  const begun = rows.filter((r) => r.begun).sort((a, b) => HEALTH_ORDER.indexOf(a.health.status) - HEALTH_ORDER.indexOf(b.health.status));
+  const shown = begun.slice(0, AREAS_SHOWN);
+  const rest = [...begun.slice(AREAS_SHOWN), ...rows.filter((r) => !r.begun)];
+  const badges = unlockedBadges().size;
+  const settings = rowLink({ href: SETTINGS_HASH, title: "Sichern & Einstellungen", text: "Sicherung, Lernplan, Timer und mehr", iconName: "save", color: "#c2410c" });
+  const page = (html, mount) => ({ title: "Fortschritt", back: "#/", crumbs: [{ label: "Fortschritt" }], html: `<div class="progress">${pageHead({ title: "Dein Fortschritt", color: "#c2410c" })}${html}</div>`, mount });
+
+  if (!begun.length && !Object.keys(act).length && !knownCards.size && !openMistakes && !badges) {
+    return page(`
+      <article class="card progress-empty">
+        <h2>Noch ist alles offen.</h2>
+        <p>Nach deiner ersten Runde siehst du hier, was sitzt und was als Nächstes dran ist.</p>
+        <a class="btn btn-primary" href="#/heute">Erste Runde starten</a>
+      </article>
+      ${settings}
+      <p class="hint">Neues Handy? Deine Sicherung spielst du unter „Sichern &amp; Einstellungen“ ein.</p>`);
+  }
 
   const days = [];
   for (let i = 13; i >= 0; i -= 1) {
@@ -3315,59 +4306,67 @@ function viewStats(focus = "") {
     })
     .join("");
 
-  const progressRow = (name, href, color, cards, done) => {
-    const ids = cards.map(cardId);
-    const known = ids.filter((id) => knownCards.has(id)).length;
-    const pct = ids.length ? Math.round((known / ids.length) * 100) : 0;
-    return `
-      <a class="prog-row" href="${href}" style="--c:${color};">
-        <span class="prog-name">${name}${done ? ` <span class="prog-done">${icon("check")}</span>` : ""}</span>
-        <span class="prog-bar"><span style="width:${pct}%"></span></span>
-        <span class="prog-num">${known}/${ids.length}</span>
-      </a>`;
-  };
-  const rows = [
-    ...wbModules.map((m) =>
-      progressRow(m.topic, `#/weiterbildung/modul/${m.id}/karten`, m.color, m.flashcards, learnedModules.has(m.id))
-    ),
-    ...themen
-      .filter((t) => (t.lernkarten || []).length)
-      .map((t) =>
-        progressRow(
-          esc(t.titel),
-          `#/thema/${encodeURIComponent(t.id)}/lernkarten`,
-          t.farbe || "#0f766e",
-          t.lernkarten.map((k) => ({ front: esc(k.vorne), back: esc(k.hinten) })),
-          false
-        )
-      )
-  ].join("");
+  const streak = currentStreak(act);
+  const best = bestStreak(act);
+  const line = [
+    streak ? `<strong>${plural(streak, "Tag", "Tage")} in Folge</strong>` : "Heute beginnt eine neue Serie",
+    best > streak ? `beste Serie ${plural(best, "Tag", "Tage")}` : "",
+    totals.questions ? `${plural(totals.questions, "Frage", "Fragen")} beantwortet, ${Math.round((totalRight / totals.questions) * 100)} % richtig` : ""
+  ].filter(Boolean);
+  const answers = days.reduce((n, x) => n + x.f + x.k, 0);
 
-  return {
-    title: "Statistik",
-    back: "#/",
-    crumbs: [{ label: "Start", href: "#/" }, { label: "Statistik" }],
-    html: `
-      ${pageHead({ eyebrow: "Dein Fortschritt", title: "Statistik", text: "Lerne jeden Tag ein bisschen, dann wächst deine Serie.", color: "#c2410c" })}
-      <div class="stats stats-6">${stats}</div>
+  return page(
+    `
+      <div class="numbers">
+        <a class="number" href="#/heute"><strong>${s.dueTotal}</strong><span>heute fällig</span></a>
+        <button class="number" type="button" data-to-areas><strong>${knownCount()}</strong><span>sicher gewusst</span></button>
+        <a class="number" href="#/fehler"><strong>${openMistakes}</strong><span>${openMistakes === 1 ? "offener Fehler" : "offene Fehler"}</span></a>
+      </div>
       <article class="card">
-        <h2 class="section-title">${icon("chart")} Letzte 14 Tage</h2>
-        <div class="bars">${bars}</div>
-        <p class="hint">Gezählt werden beantwortete Fragen und bewertete Karteikarten.</p>
+        <h2>Letzte 14 Tage</h2>
+        <div class="bars" role="img" aria-label="Fragen und Karten: ${answers} in 14 Tagen, davon heute ${days[13].f + days[13].k}">${bars}</div>
+        <p class="hint">${line.join(" · ")}</p>
       </article>
-      <h2 class="section-title spaced">${icon("target")} Stärken &amp; Schwächen</h2>
-      <div class="card prog-list">${allGroupHealth()
-        .sort((a, b) => ["rot", "gelb", "grau", "gruen"].indexOf(a.health.status) - ["rot", "gelb", "grau", "gruen"].indexOf(b.health.status))
-        .map((r) => `<a class="health-row" href="${r.href}" style="--c:${r.color};">${healthDot(r.health)}<span class="prog-name">${r.name}</span><span class="health-label">${r.health.label}</span></a>`)
-        .join("")}</div>
-      <h2 class="section-title spaced">${icon("award")} Abzeichen</h2>
-      ${badgesHtml()}
-      <h2 class="section-title spaced">${icon("cards")} Karteikarten gewusst</h2>
-      <div class="card prog-list">${rows}</div>
+      <section class="card areas" id="bereiche">
+        <h2 tabindex="-1">Deine Bereiche</h2>
+        <p class="legend"><span><i class="health health-rot"></i>hakt noch</span><span><i class="health health-gelb"></i>auf gutem Weg</span><span><i class="health health-gruen"></i>sitzt gut</span></p>
+        ${shown.length ? shown.map(areaRowHtml).join("") : `<p class="hint">Noch kein Modul und kein Thema begonnen.</p>`}
+        ${rest.length ? `<details class="areas-more"><summary><span class="is-closed">Alle anzeigen (${plural(rest.length, "weiterer", "weitere")})</span><span class="is-open">Weniger anzeigen</span></summary>${rest.map(areaRowHtml).join("")}</details>` : ""}
+      </section>
+      <details class="card badges-fold">
+        <summary>${icon("award")}<span>Abzeichen</span><small>${badges} von ${BADGES.length}</small>${icon("chevRight")}</summary>
+        ${badgesHtml()}
+      </details>
+      ${settings}`,
+    (root) => {
+      root.querySelector("[data-to-areas]").addEventListener("click", () => {
+        const areas = root.querySelector("#bereiche");
+        areas.scrollIntoView({ behavior: smooth(), block: "start" });
+        areas.querySelector("h2").focus({ preventScroll: true });
+      });
+    }
+  );
+}
 
-      <h2 class="section-title spaced" id="sicherung">${icon("save")} Fortschritt sichern</h2>
+/* ---------- Sichern & Einstellungen ---------- */
+
+const settingsCrumbs = (label) => [{ label: "Fortschritt", href: "#/statistik" }, { label: "Sichern & Einstellungen", href: SETTINGS_HASH }, { label }];
+
+function viewSettings() {
+  const plan = loadPlan();
+  const paused = pausedEntries().length;
+  const link = (href, title, text, iconName, color) => rowLink({ href, title, text, iconName, color });
+  return {
+    title: "Sichern & Einstellungen",
+    back: "#/statistik",
+    crumbs: settingsCrumbs("").slice(0, 2),
+    html: `
+      <div class="settings">
+      ${pageHead({ title: "Sichern &amp; Einstellungen", color: "#c2410c" })}
+      <h2 class="section-title" id="sicherung">${icon("save")} Lernstand sichern</h2>
       <article class="card backup">
-        <p>Dein Fortschritt (gelernte Module, gewusste Karten, Fehler, Statistik) ist nur auf diesem Gerät gespeichert. Wenn du die App vom Home-Bildschirm löschst oder ein neues Handy hast, ist er weg. Sichere ihn deshalb ab und zu.</p>
+        <p>Dein Fortschritt (gelernte Module, gewusste Karten, Fehler, Einstellungen) ist nur auf diesem Gerät gespeichert. Wenn du die App vom Home-Bildschirm löschst oder ein neues Handy hast, ist er weg. Sichere ihn deshalb ab und zu.</p>
+        ${unsaved.size ? `<p class="backup-alarm">Achtung: Gerade wird nichts gespeichert, der Speicher ist voll oder gesperrt. Eine Sicherung enthält auch das Neue aus dieser Sitzung.</p>` : ""}
         <p class="backup-last" data-backup-last>${backupStatusText()}</p>
         <p class="hint" data-persist-status>Dauerhafter Speicher: wird geprüft …</p>
         <button class="btn btn-soft" type="button" data-backup="persist" hidden>Dauerhaften Speicher anfragen</button>
@@ -3378,14 +4377,21 @@ function viewStats(focus = "") {
         <details class="restore">
           <summary>Fortschritt wiederherstellen</summary>
           <p class="hint">Füge einen Sicherungscode ein oder wähle eine Sicherungsdatei. Der aktuelle Fortschritt auf diesem Gerät wird dabei ersetzt.</p>
-          <textarea id="restoreCode" rows="4" placeholder="Sicherungscode hier einfügen …"></textarea>
+          <textarea id="restoreCode" rows="4" aria-label="Sicherungscode" placeholder="Sicherungscode hier einfügen …"></textarea>
           <div class="backup-actions">
             <button class="btn btn-primary" type="button" data-backup="restore" style="--c:#c2410c;">Wiederherstellen</button>
-            <label class="btn btn-soft file-btn">Datei wählen<input id="restoreFile" type="file" accept=".json,application/json,text/plain" hidden /></label>
+            <label class="btn btn-soft file-btn">Datei wählen<input id="restoreFile" type="file" accept=".json,application/json,text/plain" class="sr-only" /></label>
           </div>
         </details>
         <p class="backup-msg" aria-live="polite"></p>
       </article>
+
+      <h2 class="section-title spaced">${icon("book")} Lernen</h2>
+      <div class="module-grid">
+        ${link("#/plan", "Lernplan", plan.schwerpunkt.length ? `Schwerpunkt: ${focusName(plan.schwerpunkt)}` : "Schwerpunkt und Tempo", "chart", "#4f46e5")}
+        ${link("#/ausgesetzt", "Ausgesetzte Karten", paused ? `${plural(paused, "Karte", "Karten")} zum Zurückholen` : "Keine", "stop", "#475569")}
+        ${link("#/fokus", "Fokus-Timer", "25 Minuten lernen, 5 Minuten Pause", "target", "#dc2626")}
+      </div>
 
       <h2 class="section-title spaced">${icon("target")} Zahl am App-Symbol</h2>
       <article class="card app-badge">
@@ -3393,14 +4399,11 @@ function viewStats(focus = "") {
         <p class="hint" data-badge-status aria-live="polite"></p>
         <button class="btn btn-soft" type="button" data-badge-toggle hidden></button>
       </article>
-      <nav class="home-footer" aria-label="Weiteres">
-        <a href="#/plan">${icon("chart")} Lernplan</a>
-        <a href="#/ausgesetzt">${icon("stop")} Ausgesetzte Karten</a>
-        <a href="#/fehler">${icon("target")} Meine Fehler</a>
-        <a href="#/neuigkeiten">${icon("sparkle")} Was ist neu?</a>
-      </nav>`,
+
+      <h2 class="section-title spaced">${icon("sparkle")} Die App</h2>
+      ${link("#/neuigkeiten", "Was ist neu?", APP_VERSION ? `Version ${APP_VERSION}` : "", "sparkle", "#4f46e5")}
+      </div>`,
     mount(root) {
-      if (focus === "sicherung") setTimeout(() => root.querySelector("#sicherung")?.scrollIntoView({ block: "start" }), 60);
       wireAppBadge(root.querySelector(".app-badge"));
       showPersistStatus(root);
       const backupDone = (data) => {
@@ -3515,6 +4518,9 @@ function exportProgress() {
   } catch (error) {
     /* kein Speicher verfügbar */
   }
+  unsaved.forEach((text, k) => {
+    if (k.startsWith("lernapp-")) data.daten[k] = text;
+  });
   return data;
 }
 
@@ -3589,7 +4595,12 @@ function checkBackup(obj) {
 /* Spielt eine geprüfte Sicherung ein. Klappt das Schreiben nicht vollständig, wird der alte Stand zurückgeholt. */
 function applyBackup(data) {
   const ownKeys = () => Object.keys(localStorage).filter((k) => k.startsWith("lernapp-"));
-  const before = ownKeys().map((k) => [k, localStorage.getItem(k)]);
+  let before;
+  try {
+    before = ownKeys().map((k) => [k, localStorage.getItem(k)]);
+  } catch (error) {
+    throw new Error("Der Speicher ist gesperrt. Die Sicherung kann hier nicht geladen werden.");
+  }
   const next = Object.entries(data.daten).filter(([k]) => k.startsWith("lernapp-"));
   try {
     ownKeys().filter((k) => data.daten[k] === undefined).forEach((k) => localStorage.removeItem(k));
@@ -3600,6 +4611,7 @@ function applyBackup(data) {
     before.forEach(([k, v]) => localStorage.setItem(k, v));
     throw new Error("Die Sicherung konnte nicht vollständig gespeichert werden. Dein bisheriger Fortschritt ist wieder da.");
   }
+  unsaved.clear();
   markBackup(data.datum, activityTotal());
   storageLocked = true;
 }
@@ -3660,7 +4672,7 @@ function backupReminder() {
         <small>${i.last ? `Letzte Sicherung vor ${i.days} Tagen` : "Noch keine Sicherung vermerkt"}, ${i.last ? "seitdem" : "bisher"} ${i.fresh} Antworten und Karten.</small>
       </span>
       <span class="backup-hint-actions">
-        <a class="btn btn-soft" href="#/statistik/sicherung">Sichern</a>
+        <a class="btn btn-soft" href="${SETTINGS_HASH}">Sichern</a>
         <button class="btn btn-ghost" type="button" data-backup-later>Später</button>
       </span>
     </div>`;
@@ -4203,7 +5215,7 @@ function findRelatedCard(group, q) {
   return bestScore >= 3 ? best : null;
 }
 
-/* Begriffe aus dem Glossar, die in Frage/Lösung/Erklärung vorkommen. */
+/* Begriffe, die in Frage/Lösung/Erklärung vorkommen. */
 function glossaryForQuestion(item, q) {
   const text = ` ${foldText(`${q.prompt} ${solutionText(q)} ${q.explanation || ""}`).replace(/[^a-z0-9]+/g, " ")} `;
   const area = item.themeId ? item.themeId : null;
@@ -4243,7 +5255,7 @@ function explainHtml(item, q) {
         .join("")}</div>`
     : "";
   if (!termHtml && !related) {
-    return `<div class="explain"><p class="hint">Zu dieser Frage gibt es keine weitere Erklärung. Schau in die Lernkarten oder ins Glossar „Begriffe A–Z“.</p></div>`;
+    return `<div class="explain"><p class="hint">Zu dieser Frage gibt es keine weitere Erklärung. Schau in die Lernkarten oder unter „Begriffe“ nach.</p></div>`;
   }
   return `<div class="explain">${termHtml ? `<small class="explain-label">Die wichtigsten Begriffe dazu</small>${termHtml}` : ""}${related}</div>`;
 }
@@ -4330,13 +5342,13 @@ function buildTraining(cards, count = 10) {
   return tasks;
 }
 
-function mountTraining(el, cards, color) {
+function mountTraining(el, cards, color, options = {}) {
   const tasks = buildTraining(cards);
   if (!tasks.length) {
     el.innerHTML = `<div class="empty small">Für das Training braucht es mindestens 4 Karteikarten.</div>`;
     return;
   }
-  mountQuiz(el, tasks, { color, record: false, onReshuffle: () => mountTraining(el, cards, color) });
+  mountQuiz(el, tasks, { color, record: false, ...options, onReshuffle: () => mountTraining(el, cards, color, options) });
 }
 
 /* ==========================================================================
@@ -4352,7 +5364,7 @@ function pretestPool(kind, id) {
     return {
       title: m.topic,
       color: m.color,
-      href: `#/weiterbildung/modul/${m.id}/quiz`,
+      href: moduleHref(m),
       items: m.questions.map(normalizeQuestion).filter(isChoice)
     };
   }
@@ -4435,9 +5447,10 @@ function viewPretest(kind, id) {
    ========================================================================== */
 
 function groupHealth(ids, mistakeCount) {
-  const seen = ids.filter((id) => srs[id]);
+  /* Begonnen ist ein Bereich erst mit einem eigenen Eintrag, nicht schon durch eine gleiche Karte aus einem anderen. */
+  const seen = ids.some((id) => srs[id]) ? ids.map(srsOf).filter(Boolean) : [];
   if (!seen.length && !mistakeCount) return { status: "grau", label: "Noch nicht begonnen", coverage: 0 };
-  const avg = seen.reduce((s, id) => s + (srs[id].box || 0), 0) / Math.max(seen.length, 1);
+  const avg = seen.reduce((s, e) => s + (e.box || 0), 0) / Math.max(seen.length, 1);
   const coverage = seen.length / Math.max(ids.length, 1);
   if (mistakeCount >= 5 || (seen.length >= 5 && avg < 1.8)) return { status: "rot", label: "Hier hakt es noch", coverage, avg };
   if (coverage >= 0.6 && avg >= 3) return { status: "gruen", label: "Sitzt gut", coverage, avg };
@@ -4455,18 +5468,20 @@ function allGroupHealth() {
     name: m.topic,
     group: m.title,
     color: m.color,
-    href: `#/weiterbildung/modul/${m.id}/quiz`,
+    href: moduleHref(m),
+    module: m,
     health: groupHealth(
       [...m.flashcards.map(cardId), ...m.questions.map((q) => questionId(normalizeQuestion(q)))],
       mistakeByGroup.get(m.title) || 0
     )
   }));
   themen.forEach((t) => {
+    const cards = (t.lernkarten || []).map((k) => cardId({ front: esc(k.vorne), back: esc(k.hinten) }));
     const ids = [
-      ...(t.lernkarten || []).map((k) => cardId({ front: esc(k.vorne), back: esc(k.hinten) })),
+      ...cards,
       ...(t.quiz || []).map(normalizeQuestion).filter(Boolean).map(questionId)
     ];
-    rows.push({ name: esc(t.titel), group: t.titel, color: t.farbe || "#0f766e", href: `#/thema/${encodeURIComponent(t.id)}`, health: groupHealth(ids, mistakeByGroup.get(t.titel) || 0) });
+    rows.push({ name: esc(t.titel), group: t.titel, cards, color: t.farbe || "#0f766e", href: `#/thema/${encodeURIComponent(t.id)}`, health: groupHealth(ids, mistakeByGroup.get(t.titel) || 0) });
   });
   return rows;
 }
@@ -4649,8 +5664,8 @@ function viewFocus() {
   const today = loadJSON(ACTIVITY_KEY, {})[todayStr()] || {};
   return {
     title: "Fokus-Timer",
-    back: "#/",
-    crumbs: [{ label: "Start", href: "#/" }, { label: "Fokus-Timer" }],
+    back: SETTINGS_HASH,
+    crumbs: settingsCrumbs("Fokus-Timer"),
     html: `
       ${pageHead({ eyebrow: "Konzentriert lernen", title: "Fokus-Timer", text: "25 Minuten lernen, 5 Minuten Pause. Der Timer läuft weiter, während du in der App lernst. Oben siehst du die Restzeit.", color: "#dc2626" })}
       <div class="focus" data-focus-page>
@@ -4663,7 +5678,7 @@ function viewFocus() {
           <button class="btn btn-primary btn-wide" type="button" data-focus-toggle style="--c:#dc2626;">Starten</button>
           <button class="btn btn-ghost" type="button" data-focus-reset>Zurücksetzen</button>
         </div>
-        <p class="hint center">Heute geschafft: ${plural(today.p || 0, "Fokus-Einheit", "Fokus-Einheiten")}</p>
+        <p class="hint center">Heute geschafft: ${plural(today.p || 0, "Fokus-Einheit", "Fokus-Einheiten")} · insgesamt ${badgeStats().focus}</p>
         <a class="btn btn-soft" href="#/heute">${icon("play")} Direkt mit „Heute dran“ loslegen</a>
       </div>`,
     mount(root) {
@@ -4708,7 +5723,7 @@ function badgeStats() {
   const days = Object.values(act);
   return {
     best: Math.max(bestStreak(act), currentStreak(act)),
-    known: knownCards.size,
+    known: knownCount(),
     questions: days.reduce((s, e) => s + (e.f || 0), 0),
     focus: days.reduce((s, e) => s + (e.p || 0), 0),
     examPassed: !!loadJSON(SUCCESS_KEY, {}).pruefung,
@@ -4717,26 +5732,43 @@ function badgeStats() {
   };
 }
 
+function savedBadges() {
+  const saved = loadJSON(BADGE_KEY, []);
+  return Array.isArray(saved) ? saved : [];
+}
+
+function unlockedBadges() {
+  return new Set(savedBadges().filter((id) => BADGES.some((b) => b.id === id)));
+}
+
+/* Abzeichen werden still gesammelt. Gemeldet wird nur am Ende einer Runde oder auf einer
+   Hauptseite (say), und dann alle neuen zusammen in einer kurzen Zeile. */
 let badgeTimer = null;
-function checkBadgesSoon() {
+let badgeSay = false;
+let badgeNews = [];
+function checkBadgesSoon(say = false) {
+  badgeSay = badgeSay || say;
   clearTimeout(badgeTimer);
   badgeTimer = setTimeout(checkBadges, 400);
 }
 
 function checkBadges() {
-  /* Nie über einer Erklärung: Während einer Runde warten die Abzeichen. */
-  if (document.body.classList.contains("is-run")) return;
-  const unlocked = new Set(loadJSON(BADGE_KEY, []));
+  const unlocked = unlockedBadges();
   const stats = badgeStats();
   const fresh = BADGES.filter((b) => !unlocked.has(b.id) && b.test(stats));
-  if (!fresh.length) return;
-  fresh.forEach((b) => unlocked.add(b.id));
-  saveJSON(BADGE_KEY, [...unlocked]);
-  fresh.forEach((b, i) => setTimeout(() => toast(`Abzeichen freigeschaltet: ${b.title}`, b.icon, true), i * 1800));
+  if (fresh.length) {
+    saveJSON(BADGE_KEY, [...savedBadges(), ...fresh.map((b) => b.id)]);
+    badgeNews.push(...fresh);
+  }
+  const say = badgeSay;
+  badgeSay = false;
+  if (!say || !badgeNews.length || document.body.classList.contains("is-run") || document.body.classList.contains("has-overlay")) return;
+  toast(badgeNews.length === 1 ? `Neues Abzeichen: ${badgeNews[0].title}` : `${badgeNews.length} neue Abzeichen unter „Fortschritt“`, "award");
+  badgeNews = [];
 }
 
 function badgesHtml() {
-  const unlocked = new Set(loadJSON(BADGE_KEY, []));
+  const unlocked = unlockedBadges();
   return `<div class="badges">${BADGES.map(
     (b) => `
       <div class="badge-item ${unlocked.has(b.id) ? "is-on" : ""}" title="${esc(b.text)}">
@@ -4747,9 +5779,9 @@ function badgesHtml() {
   ).join("")}</div>`;
 }
 
-function toast(message, iconName = "check", special = false) {
+function toast(message, iconName = "check") {
   const el = document.createElement("div");
-  el.className = `toast ${special ? "is-special" : ""}`;
+  el.className = "toast";
   el.setAttribute("role", "status");
   el.innerHTML = `${icon(iconName)}<span>${esc(message)}</span>`;
   document.body.appendChild(el);
@@ -4758,10 +5790,13 @@ function toast(message, iconName = "check", special = false) {
 }
 
 /* ==========================================================================
-   Glossar „Begriffe A–Z“
-   Quellen: window.LERN_GLOSSAR_WB (Weiterbildung) + Feld `begriffe` je Thema.
-   Filter-Routen: #/begriffe/<filter>[/lernen|/training]
-     filter = alle | wb | wb-<modulId> | <themaId> | gemerkt
+   Begriffe
+   Einträge: window.LERN_GLOSSAR_WB (Weiterbildung) + Feld `begriffe` je Thema.
+   Ein Begriff kann mehrere Einträge haben. Zusammengeführt wird in verknuepfung.js,
+   dort steht auch die Seite eines Begriffs (#/verknuepfung/<begriff>).
+   Liste: #/begriffe/<filter>[/lernen|/training]
+     filter = alle | gemerkt | wb | wb-<modulId> | <themaId> | gebiet-<gruppe der Fachgebiete>
+   Gelernt und gemerkt werden weiterhin Einträge: Ihre IDs und Kartentexte dürfen sich nicht ändern.
    ========================================================================== */
 
 const GLOSSAR_STAR_KEY = "lernapp-begriffe-merk";
@@ -4823,15 +5858,23 @@ function glossaryFilterInfo(filter) {
   if (!filter || filter === "alle") return { key: "alle", label: "Alle Begriffe", match: () => true };
   if (filter === "gemerkt") {
     const stars = starredTerms();
-    return { key: "gemerkt", label: "Meine Begriffe", match: (e) => stars.has(e.id) };
+    return { key: "gemerkt", label: "Gemerkte Begriffe", match: (e) => stars.has(e.id) };
   }
   if (filter === "wb") return { key: "wb", label: WEITERBILDUNG.titel, match: (e) => e.bereich === "wb" };
   if (filter.startsWith("wb-")) {
     const m = wbModules.find((x) => `wb-${x.id}` === filter);
-    return { key: filter, label: m ? `Modul ${m.id}: ${m.topic}` : "Modul", match: (e) => e.gruppe === filter };
+    return m ? { key: filter, label: `Modul ${m.id}: ${decodeText(m.topic)}`, match: (e) => e.gruppe === filter } : null;
   }
+  const g = RUNDUM_GRUPPEN.find((x) => `gebiet-${x.id}` === filter);
+  if (g) return { key: filter, label: g.titel, gebiet: g.id, match: () => false };
   const t = themen.find((x) => x.id === filter);
-  return { key: filter, label: t ? t.titel : filter, match: (e) => e.bereich === filter };
+  return t ? { key: filter, label: t.titel, match: (e) => e.bereich === filter } : null;
+}
+
+/* Begriffe eines Filters. Ein Begriff zählt einmal, auch wenn er mehrere Einträge hat. */
+function termRows(filter) {
+  const info = glossaryFilterInfo(filter);
+  return lookup().liste().filter((z) => (info.key === "alle" ? true : info.gebiet ? z.gebiete.includes(info.gebiet) : z.glossar.some(info.match)));
 }
 
 /* Begriffe als Karteikarten (für Lernen/Training und „Heute dran“). */
@@ -4841,75 +5884,215 @@ function termToCard(e) {
     back: `${esc(e.kurz)}${e.mehr ? `<br /><small class="card-more">${esc(e.mehr)}</small>` : ""}`,
     label: `Begriff · ${esc(e.quelle)}`,
     color: e.color,
-    href: `#/begriffe/${encodeURIComponent(e.bereich === "wb" ? e.gruppe : e.bereich)}`
+    href: glossaryHref(e)
   };
 }
 
-function glossaryListHtml(entries, stars) {
-  if (!entries.length) return `<div class="empty small">Keine Begriffe gefunden.</div>`;
-  const byLetter = new Map();
-  entries.forEach((e) => {
-    if (!byLetter.has(e.letter)) byLetter.set(e.letter, []);
-    byLetter.get(e.letter).push(e);
-  });
-  return [...byLetter.entries()]
-    .map(
-      ([letter, list]) => `
-        <section class="term-group" id="buchstabe-${letter}">
-          <h2 class="term-letter">${letter}</h2>
-          <div class="term-list">${list
-            .map(
-              (e) => `
-                <details class="term" data-term="${e.id}" data-name="${esc(foldText(e.begriff))}" style="--c:${e.color};">
-                  <summary>
-                    <span class="term-main"><strong>${esc(e.begriff)}</strong><span class="term-kurz">${esc(e.kurz)}</span></span>
-                    <button class="star ${stars.has(e.id) ? "is-on" : ""}" type="button" data-star="${e.id}" aria-label="Merken" title="Merken">★</button>
-                  </summary>
-                  <div class="term-body">
-                    ${e.mehr ? `<p>${esc(e.mehr)}</p>` : ""}
-                    ${
-                      e.siehe.length
-                        ? `<p class="term-see">Siehe auch: ${e.siehe.map((s) => `<button class="link-btn" type="button" data-see="${esc(s)}" data-see-group="${esc(e.gruppe)}">${esc(s)}</button>`).join(" ")}</p>`
-                        : ""
-                    }
-                    <a class="term-source" href="${e.href}"><span class="source" style="--c:${e.color};">${esc(e.quelle)}</span></a>
-                  </div>
-                </details>`
-            )
-            .join("")}</div>
-        </section>`
-    )
-    .join("");
+/* ---------- Stern: Gemerkt ist ein Begriff, wenn irgendein Eintrag gemerkt ist ---------- */
+
+function isStarred(c, stars = starredTerms()) {
+  return c.glossar.some((e) => stars.has(e.id));
 }
 
-function viewGlossary(filter = "alle", mode = "") {
-  const all = glossaryEntries();
-  const info = glossaryFilterInfo(filter);
-  const entries = all.filter(info.match);
-  const stars = starredTerms();
-  const base = `#/begriffe/${encodeURIComponent(info.key)}`;
-  const crumbs = [{ label: "Start", href: "#/" }, { label: "Begriffe A–Z", href: "#/begriffe" }];
+/* Nur Begriffe mit Glossareintrag haben einen Stern: Gemerkt wird die Karte dieses Eintrags. */
+function starButton(c, wide = false, on = isStarred(c)) {
+  if (!c.glossar.length) return "";
+  return `<button class="star ${wide ? "star-wide" : ""} ${on ? "is-on" : ""}" type="button" data-star="${c.slug}" aria-pressed="${on}"${wide ? "" : ` aria-label="${esc(c.name)} merken"`}><span aria-hidden="true">★</span>${wide ? `<span data-star-text>${on ? "Gemerkt" : "Merken"}</span>` : ""}</button>`;
+}
 
-  if (!all.length) {
-    return {
-      title: "Begriffe A–Z",
-      back: "#/",
-      crumbs: [{ label: "Start", href: "#/" }, { label: "Begriffe A–Z" }],
-      html: `${pageHead({ eyebrow: "Glossar", title: "Begriffe A–Z", color: "#0f766e" })}<div class="empty">Die Begriffslisten werden gerade erstellt.</div>`
+function wireStars(box) {
+  box.addEventListener("click", (event) => {
+    const btn = event.target.closest("[data-star]");
+    if (!btn) return;
+    const { c } = lookup().liste().find((z) => z.c.slug === btn.dataset.star);
+    const stars = starredTerms();
+    const on = !isStarred(c, stars);
+    if (on) stars.add(lookup().hauptEintrag(c).id);
+    else c.glossar.forEach((e) => stars.delete(e.id));
+    saveJSON(GLOSSAR_STAR_KEY, [...stars]);
+    btn.classList.toggle("is-on", on);
+    btn.setAttribute("aria-pressed", on);
+    const text = btn.querySelector("[data-star-text]");
+    if (text) text.textContent = on ? "Gemerkt" : "Merken";
+    const count = document.querySelector("[data-star-count]");
+    if (count) count.textContent = termRows("gemerkt").length;
+  });
+}
+
+/* ---------- Liste ---------- */
+
+const TERMS_AT_ONCE = 40;
+/* Stand der Liste beim Antippen eines Begriffs, für den Rückweg. */
+let termListState = null;
+let termReturn = null;
+let termListLeave = null;
+
+/* Von welcher Liste aus wurde ein Begriff geöffnet? */
+document.addEventListener(
+  "click",
+  (event) => {
+    const a = event.target.closest && event.target.closest('a[href^="#/verknuepfung/"]');
+    if (!a) return;
+    const [area, part, sub] = currentRoute();
+    const list = area === "begriffe" || area === "rundum" || (area === "thema" && sub === "begriffe");
+    if (!list) return;
+    const place = area === "rundum" ? RUNDUM.find((b) => b.id === part) : area === "thema" ? themen.find((t) => t.id === part) : null;
+    termReturn = { hash: location.hash, label: place ? place.titel : part && part !== "alle" ? glossaryFilterInfo(part).label : "Begriffe" };
+    termListState = termListLeave && area !== "rundum" ? termListLeave(a) : null;
+  },
+  true
+);
+
+/* Suchfeld, Buchstaben und Liste. Aufgebaut wird immer nur ein Buchstabe oder ein Teil der Treffer. */
+function termList(filter) {
+  const N = lookup();
+  const rows = termRows(filter);
+  const groups = new Map();
+  const put = (letter, item) => groups.set(letter, [...(groups.get(letter) || []), item]);
+  const few = rows.length <= TERMS_AT_ONCE;
+  rows.forEach((z) => {
+    put(z.letter, { name: z.name, z });
+    if (!few) z.zweit.forEach((name) => put(glossaryLetter(name), { name, z, see: true }));
+  });
+  const sorter = new Intl.Collator("de", { sensitivity: "base" });
+  groups.forEach((list) => list.sort((a, b) => sorter.compare(a.name, b.name)));
+  const letters = [...groups.keys()].sort();
+  const first = letters.find((l) => l !== "#") || letters[0];
+
+  const rowHtml = ({ name, z, see }, stars) =>
+    see
+      ? `<div class="term" style="--c:${z.color};"><a class="term-main" href="${z.href}"><strong>${esc(name)}</strong><span class="term-kurz">siehe ${esc(z.name)}</span></a></div>`
+      : `<div class="term" style="--c:${z.color};"><a class="term-main" href="${z.href}"><strong>${esc(z.name)}</strong><span class="term-kurz">${esc(z.text)}</span></a>${starButton(z.c, false, isStarred(z.c, stars))}</div>`;
+  const groupHtml = (letter, stars) => `<section class="term-group"><h2 class="term-letter">${letter}</h2><div class="term-list">${groups.get(letter).map((i) => rowHtml(i, stars)).join("")}</div></section>`;
+  const entryCount = glossaryEntries().filter(glossaryFilterInfo(filter).match).length;
+  const base = `#/begriffe/${encodeURIComponent(filter)}`;
+
+  const html = !rows.length
+    ? `<div class="empty small">Noch nichts gemerkt. Tippe bei einem Begriff auf ★, dann steht er hier und kommt in „Heute dran“.</div>`
+    : `
+      <div class="glossary-tools">
+        <form class="search-box" role="search" onsubmit="return false;">
+          ${icon("search")}
+          <input id="termSearch" type="search" placeholder="Begriff suchen, z. B. Funnel" aria-label="Begriff suchen" maxlength="80" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" />
+        </form>
+        ${
+          entryCount >= 4
+            ? `<div class="glossary-learn">
+                <a class="btn btn-primary" style="--c:#0f766e;" href="${base}/lernen">${icon("cards")} Lernen</a>
+                <a class="btn btn-soft" href="${base}/training">${icon("shuffle")} Training</a>
+              </div>`
+            : ""
+        }
+      </div>
+      ${few ? "" : `<nav class="az-bar" aria-label="Buchstaben">${letters.map((l) => `<button type="button" data-letter="${l}">${l}</button>`).join("")}</nav>`}
+      <div id="termList"></div>`;
+
+  let state = { hash: "", letter: first, q: "", shown: TERMS_AT_ONCE };
+  let draw = () => {};
+
+  function mount(root) {
+    const box = root.querySelector("#termList");
+    if (!box) return;
+    const input = root.querySelector("#termSearch");
+    const bar = root.querySelector(".az-bar");
+    let timer = null;
+    draw = () => {
+      const stars = starredTerms();
+      if (bar) {
+        bar.hidden = !!state.q;
+        bar.querySelectorAll("button").forEach((b) => {
+          const on = b.dataset.letter === state.letter;
+          b.classList.toggle("is-active", on);
+          if (on) b.setAttribute("aria-current", "true");
+          else b.removeAttribute("aria-current");
+          if (on) bar.scrollLeft = b.offsetLeft - (bar.clientWidth - b.offsetWidth) / 2;
+        });
+      }
+      if (!state.q) {
+        const next = letters[letters.indexOf(state.letter) + 1];
+        box.innerHTML = few ? `<div class="term-list">${letters.flatMap((l) => groups.get(l)).map((i) => rowHtml(i, stars)).join("")}</div>` : `${groupHtml(state.letter, stars)}${next ? `<button class="btn btn-soft btn-wide" type="button" data-letter="${next}">Weiter mit ${next} ${icon("arrowRight")}</button>` : ""}`;
+        return;
+      }
+      const hits = N.filtere(state.q, rows);
+      const rest = hits.length - state.shown;
+      box.innerHTML = hits.length
+        ? `<div class="term-list">${hits.slice(0, state.shown).map((z) => rowHtml({ z }, stars)).join("")}</div>${rest > 0 ? `<button class="btn btn-soft btn-wide" type="button" data-more>${plural(Math.min(rest, TERMS_AT_ONCE), "weiteren Begriff", "weitere Begriffe")} zeigen</button>` : ""}`
+        : `<div class="empty small"><p>Kein Begriff gefunden für „${esc(shortText(state.q, 60))}“.</p><a class="btn btn-soft" href="${esc(searchHash(state.q))}">Überall suchen</a></div>`;
+      clearTimeout(timer);
+      timer = setTimeout(() => box.isConnected && announce(hits.length ? plural(hits.length, "Begriff", "Begriffe") : "Kein Begriff gefunden"), 700);
     };
+    const onClick = (event) => {
+      const letter = event.target.closest("[data-letter]");
+      if (letter) {
+        state.letter = letter.dataset.letter;
+        draw();
+        announce(`Buchstabe ${state.letter}, ${plural(groups.get(state.letter).length, "Zeile", "Zeilen")}`);
+        const top = bar.getBoundingClientRect().top - parseFloat(getComputedStyle(bar).top);
+        if (box.contains(letter) || box.getBoundingClientRect().top < 0) window.scrollTo(0, box.getBoundingClientRect().top + window.scrollY - bar.offsetHeight - bar.getBoundingClientRect().top + Math.min(0, top) - 8);
+        if (!letter.isConnected) box.querySelector("a").focus({ preventScroll: true });
+      } else if (event.target.closest("[data-more]")) {
+        const n = state.shown;
+        state.shown += TERMS_AT_ONCE;
+        draw();
+        const row = box.querySelectorAll(".term a")[n];
+        if (row) row.focus({ preventScroll: true });
+      }
+    };
+    box.addEventListener("click", onClick);
+    if (bar) bar.addEventListener("click", onClick);
+    wireStars(box);
+    input.addEventListener("input", () => {
+      state.q = input.value.trim();
+      state.shown = TERMS_AT_ONCE;
+      draw();
+    });
+    termListLeave = (a) => (box.contains(a) ? { ...state, hash: location.hash, y: window.scrollY, focus: a.getAttribute("href") } : null);
+    draw();
   }
 
-  if (mode === "lernen" || mode === "training") {
-    const cards = entries.map(termToCard);
+  function after(from, root) {
+    const s = termListState;
+    if (!s || s.hash !== location.hash || !from.startsWith("#/verknuepfung/")) return;
+    state = { hash: s.hash, letter: groups.has(s.letter) ? s.letter : first, q: s.q, shown: s.shown };
+    const input = root.querySelector("#termSearch");
+    if (!input) return;
+    input.value = s.q;
+    draw();
+    window.scrollTo(0, s.y);
+    const link = s.focus && [...root.querySelectorAll("#termList a")].find((a) => a.getAttribute("href") === s.focus);
+    if (link) link.focus({ preventScroll: true });
+  }
+
+  return { html, mount, after };
+}
+
+/* Kleine Einstiege zum Stöbern. Erst beim Aufklappen berechnet. */
+function termDoors(box) {
+  const d = lookup().einstiege();
+  const chips = (list) => `<div class="vk-chips">${list.map((x) => `<a class="chip" href="${x.href}">${esc(x.name)}${x.n ? ` <small>${x.n}</small>` : ""}</a>`).join("")}</div>`;
+  box.innerHTML = `
+    ${d.fehler.length ? `<h2>Hier hattest du Fehler</h2>${chips(d.fehler)}` : ""}
+    <h2>Nach Gebiet</h2>${chips(RUNDUM_GRUPPEN.map((g) => ({ href: `#/begriffe/gebiet-${g.id}`, name: g.titel, n: termRows(`gebiet-${g.id}`).length })).filter((x) => x.n))}
+    <h2>Besonders gut vernetzt</h2>${chips(d.vernetzt)}`;
+}
+
+function viewGlossary(filter, mode) {
+  const info = glossaryFilterInfo(filter);
+  const base = info.key === "alle" ? "#/begriffe" : `#/begriffe/${encodeURIComponent(info.key)}`;
+  const start = [{ label: "Start", href: "#/" }];
+  const crumbs = info.key === "alle" ? [...start, { label: "Begriffe", href: "#/begriffe" }] : [...start, { label: "Begriffe", href: "#/begriffe" }, { label: info.label, href: base }];
+
+  if (mode) {
+    const cards = glossaryEntries().filter(info.match).map(termToCard);
     return {
       title: `${mode === "lernen" ? "Begriffe lernen" : "Begriffe-Training"} · ${info.label}`,
       back: base,
-      crumbs: [...crumbs, { label: info.label, href: base }, { label: mode === "lernen" ? "Lernen" : "Training" }],
+      crumbs: [...crumbs, { label: mode === "lernen" ? "Lernen" : "Training" }],
       html: `
         ${pageHead({
-          eyebrow: info.label,
+          eyebrow: esc(info.label),
           title: mode === "lernen" ? "Begriffe lernen" : "Begriffe-Training",
-          text: mode === "lernen" ? `${plural(cards.length, "Begriff", "Begriffe")} als Karteikarten mit Wiederholung in Abständen.` : "Zuordnen, passt/passt nicht und die richtige Erklärung wählen. Jede Runde ist anders.",
+          text: mode === "lernen" ? `${plural(cards.length, "Karte", "Karten")} mit Wiederholung in Abständen.` : "Zuordnen, passt/passt nicht und die richtige Erklärung wählen. Jede Runde ist anders.",
           color: "#0f766e"
         })}
         <div id="glossaryMount"></div>`,
@@ -4921,95 +6104,36 @@ function viewGlossary(filter = "alle", mode = "") {
     };
   }
 
-  const filters = [
-    ["alle", "Alle", all.length],
-    ["gemerkt", "★ Gemerkt", all.filter((e) => stars.has(e.id)).length],
-    ["wb", "Weiterbildung", all.filter((e) => e.bereich === "wb").length],
-    ...themen.filter((t) => (t.begriffe || []).length).map((t) => [t.id, t.titel, all.filter((e) => e.bereich === t.id).length])
-  ].filter(([key, , n]) => n > 0 || key === "gemerkt" || key === info.key);
-  const letters = [...new Set(entries.map((e) => e.letter))];
+  const rows = termRows(info.key);
+  const themes = themen.filter((t) => (t.begriffe || []).length).map((t) => [t.id, t.titel]);
+  const known = [["alle", "Alle"], ["gemerkt", "★ Gemerkt"], ["wb", "Weiterbildung"], ...themes];
+  const filters = known.some(([key]) => key === info.key) ? known : [known[0], [info.key, info.label], ...known.slice(1)];
+  const list = termList(info.key);
+  const alle = info.key === "alle";
 
   return {
-    title: `Begriffe A–Z${info.key !== "alle" ? ` · ${info.label}` : ""}`,
+    title: alle ? "Begriffe" : info.key === "gemerkt" ? info.label : `Begriffe · ${info.label}`,
     back: "#/",
-    crumbs: info.key === "alle" ? [{ label: "Start", href: "#/" }, { label: "Begriffe A–Z" }] : [...crumbs, { label: info.label }],
+    crumbs: [...crumbs.slice(0, -1), { label: alle ? "Begriffe" : info.label }],
     html: `
       ${pageHead({
-        eyebrow: "Glossar",
-        title: info.key === "alle" ? "Begriffe A–Z" : esc(info.label),
-        text: `${plural(entries.length, "Fachbegriff", "Fachbegriffe")} zum Nachschlagen. Tippe einen Begriff an für mehr, ★ merkt ihn dir. Gemerkte Begriffe kommen auch in „Heute dran“.`,
+        eyebrow: alle ? "Nachschlagen" : "Begriffe",
+        title: alle ? "Begriffe" : esc(info.label),
+        text: rows.length && `${plural(rows.length, "Begriff", "Begriffe")}. Tippe einen an, dann siehst du alles dazu. ★ merkt ihn dir für „Heute dran“.`,
         color: "#0f766e"
       })}
-      <div class="chips glossary-filters">${filters
-        .map(([key, label, n]) => `<a class="chip ${key === info.key ? "is-active" : ""}" href="#/begriffe/${encodeURIComponent(key)}">${esc(label)} <small>${n}</small></a>`)
-        .join("")}</div>
-      <div class="glossary-tools">
-        <form class="search-box" role="search" onsubmit="return false;">
-          ${icon("search")}
-          <input id="glossarySearch" type="search" placeholder="Begriff filtern …" autocomplete="off" />
-        </form>
-        ${
-          entries.length >= 4
-            ? `<div class="glossary-learn">
-                <a class="btn btn-primary" style="--c:#0f766e;" href="${base}/lernen">${icon("cards")} Lernen</a>
-                <a class="btn btn-soft" href="${base}/training">${icon("shuffle")} Training</a>
-              </div>`
-            : ""
-        }
-      </div>
-      ${letters.length > 1 ? `<nav class="az-bar" aria-label="Buchstaben">${letters.map((l) => `<button type="button" data-letter="${l}">${l}</button>`).join("")}</nav>` : ""}
-      <div id="glossaryList">${glossaryListHtml(entries, stars)}</div>`,
-    mount: (root) => wireGlossary(root)
+      <nav class="chips glossary-filters" aria-label="Filter">${filters
+        .map(([key, label]) => `<a class="chip ${key === info.key ? "is-active" : ""}"${key === info.key ? ' aria-current="page"' : ""} href="#/begriffe${key === "alle" ? "" : `/${encodeURIComponent(key)}`}">${esc(label)} <small${key === "gemerkt" ? " data-star-count" : ""}>${termRows(key).length}</small></a>`)
+        .join("")}</nav>
+      ${list.html}
+      ${alle ? `<details class="card hit term-doors"><summary><strong>Stöbern</strong><span>Nach Gebiet, nach Fehlern, gut vernetzt</span></summary><div data-doors></div></details>` : ""}`,
+    mount(root) {
+      list.mount(root);
+      const doors = root.querySelector(".term-doors");
+      if (doors) doors.addEventListener("toggle", () => doors.open && termDoors(doors.querySelector("[data-doors]")), { once: true });
+    },
+    after: list.after
   };
-}
-
-function wireGlossary(root) {
-  const list = root.querySelector("#glossaryList") || root;
-  root.addEventListener("click", (event) => {
-    const star = event.target.closest("[data-star]");
-    if (star) {
-      event.preventDefault();
-      const stars = starredTerms();
-      if (stars.has(star.dataset.star)) stars.delete(star.dataset.star);
-      else stars.add(star.dataset.star);
-      saveJSON(GLOSSAR_STAR_KEY, [...stars]);
-      star.classList.toggle("is-on");
-      return;
-    }
-    const letter = event.target.closest("[data-letter]");
-    if (letter) {
-      root.querySelector(`#buchstabe-${letter.dataset.letter}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
-      return;
-    }
-    const see = event.target.closest("[data-see]");
-    if (see) {
-      const name = foldText(see.dataset.see);
-      const target =
-        [...root.querySelectorAll(".term")].find((t) => t.dataset.name === name) ||
-        null;
-      if (target) {
-        target.open = true;
-        target.scrollIntoView({ behavior: "smooth", block: "center" });
-        target.classList.add("is-flash");
-        setTimeout(() => target.classList.remove("is-flash"), 1200);
-      } else {
-        location.hash = `#/suche/${encodeURIComponent(see.dataset.see)}`;
-      }
-    }
-  });
-  const input = root.querySelector("#glossarySearch");
-  if (input) {
-    input.addEventListener("input", () => {
-      const q = foldText(input.value.trim());
-      list.querySelectorAll(".term").forEach((t) => {
-        const text = foldText(t.textContent);
-        t.hidden = !!q && !text.includes(q);
-      });
-      list.querySelectorAll(".term-group").forEach((g) => {
-        g.hidden = ![...g.querySelectorAll(".term")].some((t) => !t.hidden);
-      });
-    });
-  }
 }
 
 /* ==========================================================================
@@ -5047,8 +6171,8 @@ function changelogEntryHtml(entry, open = true) {
 function viewNews() {
   return {
     title: "Was ist neu?",
-    back: "#/",
-    crumbs: [{ label: "Start", href: "#/" }, { label: "Was ist neu?" }],
+    back: SETTINGS_HASH,
+    crumbs: settingsCrumbs("Was ist neu?"),
     html: `
       ${pageHead({
         eyebrow: APP_VERSION ? `Aktuell: Version ${APP_VERSION}` : "Versionen",

@@ -1,9 +1,9 @@
 /* ==========================================================================
    Verknüpftes Wissen
-     #/verknuepfung                  Wissensnetz: alle Begriffe an einem Ort
      #/verknuepfung/<begriff>        ein Begriff mit Grafiken, Karten, Fragen, Nachbarn
+                                     (die Liste dazu ist #/begriffe in main.js)
      #/verknuepfung/<begriff>/ueben  die Fragen zu diesem Begriff
-     #/verknuepfung/fehler/<bereich> offene Fehler eines Rundum-Bereichs üben
+     #/verknuepfung/fehler/<bereich> offene Fehler eines Fachgebiets üben
    Dazu: Grafik zur Frage im Quiz (quizFeedback) und „Hier hängst du noch“ (rundum).
    Als Quelle dienen Fragetext und Erklärung, nie die Antworttexte aus antworten/.
    ========================================================================== */
@@ -191,7 +191,7 @@
     Canonical Tag = Canonical Tags; Featured Snippet = Featured Snippets; Anzeigengruppe = Anzeigengruppen; Meilenstein = Meilensteine; WIP-Limit = WIP-Limits; User Story = User Stories; Hook = Hooks
     Hero, Hub & Hygiene = Hero Hub Hygiene; Corporate Identity (CI) = CI / CD; PDCA-Zyklus = PDCA; MoSCoW-Methode = MoSCoW; AIDA-Modell = AIDA; PESO-Modell = PESO; CRAP-Prinzip = CRAP
     Impressum = Impressumspflicht; Analytics = Digital Analytics; Landingpage = Landing Page; Dwell Time = Dwell Time / Watch Time; Watch Time = Watchtime; Organische Reichweite = Organic Reach
-    ROAS = Return on Ad Spend; Zielgruppe = Zielgruppen; Keyword = Keywords; Duplicate Content = doppelte Inhalte; Widerspruchsrecht; Deepfake = Deepfakes; Custom GPT = Custom GPTs; A/B-Test = A/B-Tests = A/B-Testing = Split-Testing`;
+    ROAS = Return on Ad Spend; Zielgruppe = Zielgruppen; Keyword = Keywords; Duplicate Content = doppelte Inhalte; Widerspruchsrecht; Deepfake = Deepfakes; Custom GPT = Custom GPTs; A/B-Test = A/B-Tests = A/B-Testing = Split-Testing; Data Layer = DataLayer`;
 
   /* Als Verbindung oder Stichwort im Fragetext zu allgemein. */
   const ZU_ALLGEMEIN = new Set(
@@ -294,7 +294,7 @@
   }
 
   /* ==========================================================================
-     Begriffs-Index: gleiche Begriffe aus Glossar, Themen und Rundum zusammenführen
+     Begriffs-Index: gleiche Begriffe aus Weiterbildung, Themen und Fachgebieten zusammenführen
      ========================================================================== */
 
   /* Klammerzusatz ist nur dann ein zweiter Name, wenn Kürzel und Langform zusammenpassen. */
@@ -325,16 +325,19 @@
       const k = schluessel(name);
       if (!k) return;
       c.keys.add(k);
+      if (!c.anzeigen.has(k)) c.anzeigen.set(k, name);
       von.set(k, c);
     };
     const hole = (namen) => {
       const da = [...new Set(namen.map((n) => von.get(schluessel(n))).filter(Boolean))];
-      const c = da[0] || { name: namen[0], keys: new Set(), glossar: [], rundum: [], fix: false };
+      const c = da[0] || { name: namen[0], keys: new Set(), anzeigen: new Map(), neben: new Set(), glossar: [], rundum: [], fix: false };
       da.slice(1).forEach((x) => {
         x.keys.forEach((k) => {
           c.keys.add(k);
           von.set(k, c);
         });
+        x.anzeigen.forEach((n, k) => c.anzeigen.set(k, n));
+        x.neben.forEach((k) => c.neben.add(k));
         c.glossar.push(...x.glossar);
         c.rundum.push(...x.rundum);
       });
@@ -348,6 +351,8 @@
         const c = hole([...namenVon(g[0]), ...g.slice(1)]);
         c.name = g[0];
         c.fix = true;
+        /* „TOFU, MOFU, BOFU“ teilen sich eine Seite, bedeuten aber Verschiedenes. */
+        if (g[0].includes(",")) g.slice(1).forEach((n) => c.neben.add(schluessel(n)));
       });
     glossaryEntries().forEach((e) => hole(namenVon(e.begriff)).glossar.push(e));
     RUNDUM.forEach((b) =>
@@ -361,16 +366,27 @@
         const teile = t.replace(/\s*\([^)]*\)/g, "").split(" / ");
         const offen = teile.filter((x) => !von.has(schluessel(x)));
         const da = [...new Set(teile.map((x) => von.get(schluessel(x))).filter(Boolean))];
-        if (!da.length) hole([t, ...offen]).rundum.push(eintrag);
-        else {
+        if (!da.length) {
+          const c = hole([t, ...offen]);
+          c.rundum.push(eintrag);
+          offen.forEach((x) => c.neben.add(schluessel(x)));
+        } else {
           da.forEach((c) => c.rundum.push(eintrag));
-          offen.filter((x) => !ZU_ALLGEMEIN.has(schluessel(x))).forEach((x) => setze(da[0], x));
+          offen.filter((x) => !ZU_ALLGEMEIN.has(schluessel(x))).forEach((x) => {
+            setze(da[0], x);
+            da[0].neben.add(schluessel(x));
+          });
         }
       })
     );
     const liste = [...new Set(von.values())].filter((c) => c.glossar.length || c.rundum.length);
     const slugs = new Map();
+    /* Eintrag → Begriff nur über die ID: über den Namen fände man jeden fünften Eintrag nicht. */
+    const zuGlossar = new Map();
+    const zuRundum = new Map();
     liste.forEach((c) => {
+      c.glossar.forEach((e) => zuGlossar.set(e.id, c));
+      c.rundum.forEach((r) => zuRundum.has(`${r.b.id}|${r.t}`) || zuRundum.set(`${r.b.id}|${r.t}`, c));
       if (!c.fix) c.name = (c.glossar[0] && c.glossar[0].begriff) || c.rundum[0].t;
       c.slug = slugOf(c.name.replace(/\s*\([^)]*\)\s*$/, "")) || slugOf(c.name);
       if (slugs.has(c.slug)) c.slug = slugOf(c.name);
@@ -380,12 +396,191 @@
       c.color = c.rundum[0] ? rundumGruppe(c.rundum[0].b).color : c.glossar[0].color;
     });
     liste.sort((a, b) => a.name.localeCompare(b.name, "de", { sensitivity: "base" }));
-    indexCache = { von, liste, slugs };
+    indexCache = { von, liste, slugs, zuGlossar, zuRundum };
     return indexCache;
   }
 
   const finde = (s) => index().slugs.get(s) || [index().von.get(schluessel(s))].find((c) => c && c.slug) || null;
-  const kurzVon = (c) => (c.rundum[0] ? c.rundum[0].kurz : c.glossar[0].kurz);
+  const zuEintrag = (id) => index().zuGlossar.get(id) || null;
+  const kurzVon = (c) => eintraege(c)[0].text;
+
+  /* ==========================================================================
+     Haupterklärung: überall dieselbe (Suche, Begriffsseite, Liste, Kurztexte)
+     ========================================================================== */
+
+  /* Wo mehrere Einträge in Frage kommen: die allgemeinste Erklärung, „gruppe|begriff“.
+     Ohne Zeile gilt der Eintrag, der am genauesten so heißt wie der Begriff. */
+  const HAUPT = new Set([
+    "wb-2|Call-to-Action (CTA)", "wb-1|Marketing Funnel", "wb-6|SEO (Suchmaschinenoptimierung)", "wb-8|SEA (Suchmaschinenwerbung)",
+    "wb-6|SERP (Search Engine Results Page)", "wb-6|Search Intent", "wb-6|Meta Title", "wb-6|Google Search Console (GSC)",
+    "wb-16|Google Analytics 4 (GA4)", "wb-16|Google Tag Manager (GTM)", "wb-13|Strukturierte Daten (Schema.org)", "wb-16|Bounce Rate",
+    "wb-5|Reichweite (Reach)", "wb-5|Carousel", "wb-18|System-Prompt", "wb-18|Human-in-the-Loop", "wb-15|Untertitel (Captions)",
+    "wb-13|Inverted Pyramid", "wb-6|On-Page SEO", "wb-6|Off-Page SEO", "recht-datenschutz-2026|AI Act (KI-Verordnung)"
+  ]);
+
+  /* Glossareintrag, sonst der erste Eintrag aus den Fachgebieten. Nur ein Glossareintrag hat eine id und einen Stern. */
+  function hauptEintrag(c) {
+    if (!c.haupt) {
+      const f = flach(c.name);
+      const rang = (e) => (HAUPT.has(`${e.gruppe}|${e.begriff}`) ? -1 : passt(e.begriff, f));
+      c.haupt = [...c.glossar].sort((a, b) => rang(a) - rang(b))[0] || c.rundum[0];
+    }
+    return c.haupt;
+  }
+
+  /* ==========================================================================
+     Für die Suche: Welche Begriffe heißen genau so wie die Eingabe?
+     ========================================================================== */
+
+  /* Schreibweisen ohne Leerzeichen und Striche: „EEAT“ = „E-E-A-T“, „Landing Page“ = „Landingpage“. */
+  const flach = (name) => schluessel(name).replace(/ /g, "");
+  /* Gängige deutsche Namen, die in den Begriffslisten nur im Erklärtext stehen. */
+  const DEUTSCH = { klickrate: "ctr", klickpreis: "cpc", tausenderkontaktpreis: "cpm", kundenwert: "clv", handlungsaufforderung: "cta", suchabsicht: "suchintention" };
+  const ohneKlammer = (name) => name.replace(/\s*\([^)]*\)\s*$/, "");
+  const inKlammer = (name) => (/\(([^)]+)\)\s*$/.exec(name) || [])[1] || "";
+  const teileVon = (name) => (name.includes(" / ") ? ohneKlammer(name).split(" / ") : []);
+
+  /* Alle Erklärungen eines Begriffs in einheitlicher Form, die Haupterklärung zuerst. */
+  function eintraege(c) {
+    if (c.eintraege) return c.eintraege;
+    const haupt = hauptEintrag(c);
+    const quelle = (e) => (e.gruppe.startsWith("wb-") ? `#/weiterbildung/modul/${e.gruppe.slice(3)}` : e.href);
+    const alle = [
+      ...c.glossar.map((e) => ({ von: e, titel: e.begriff, text: e.kurz, mehr: e.mehr, quelle: e.quelle, href: quelle(e), color: e.color })),
+      ...c.rundum.map((r) => ({ von: r, titel: r.t, text: r.kurz, mehr: r.bsp || "", quelle: `Fachgebiet: ${r.b.titel}`, href: `#/rundum/${r.b.id}/begriffe`, color: rundumGruppe(r.b).color, bereich: r.b.id }))
+    ];
+    c.eintraege = [...alle.filter((e) => e.von === haupt), ...alle.filter((e) => e.von !== haupt)];
+    return c.eintraege;
+  }
+
+  /* Wie genau passt der Name? 0 = genau oder Kürzel, 1 = ohne Klammerzusatz, 2 = Teil von „A / B“, 3 = anderer Name. */
+  function passt(titel, f) {
+    if (flach(titel) === f) return 0;
+    if (!titel.includes(" / ") && namenVon(titel).length > 1 && namenVon(titel).some((n) => flach(n) === f)) return 0;
+    if (flach(ohneKlammer(titel)) === f) return 1;
+    return teileVon(titel).some((n) => flach(n) === f) ? 2 : 3;
+  }
+
+  let sucheCache = null;
+  function sucheIndex() {
+    if (sucheCache) return sucheCache;
+    const genau = new Map();
+    const weit = new Map();
+    const dazu = (map, name, c) => {
+      const f = flach(name);
+      if (f.length < 2) return;
+      if (!map.has(f)) map.set(f, new Set());
+      map.get(f).add(c);
+    };
+    index().liste.forEach((c) => {
+      [c.name, ...c.keys].forEach((k) => dazu(genau, k, c));
+      eintraege(c).forEach((e) => {
+        dazu(genau, e.titel, c);
+        [ohneKlammer(e.titel), inKlammer(e.titel), ...teileVon(e.titel)].forEach((n) => dazu(weit, n, c));
+      });
+    });
+    sucheCache = { genau, weit };
+    return sucheCache;
+  }
+
+  /* Ein Begriff = eindeutig, mehrere = mehrdeutig, keiner = kein genauer Treffer. */
+  function kandidaten(f) {
+    const { genau, weit } = sucheIndex();
+    const eigene = [...(genau.get(f) || [])];
+    /* „Plugin“ (WordPress) und „Plugin (ChatGPT)“ sind zweierlei. */
+    if (eigene.length) return [...eigene, ...[...(weit.get(f) || [])].filter((c) => !eigene.includes(c) && eintraege(c).some((e) => passt(e.titel, f) === 1))];
+    const liste = [...(weit.get(f) || [])];
+    const da = DEUTSCH[f] && finde(DEUTSCH[f]);
+    return da && !liste.includes(da) ? [...liste, da] : liste;
+  }
+
+  const formeln = () =>
+    RUNDUM.flatMap((b) => (b.bloecke || []).flatMap((x, n) => (x.art === "formel" ? x.formeln.map(([name, formel, beispiel]) => ({ name, formel, beispiel, bereich: b.id, quelle: b.titel, href: `#/rundum/${b.id}/bild/${n}`, color: rundumGruppe(b).color })) : [])));
+  const heisst = (x, set) => set.has(flach(x.name)) || set.has(flach(ohneKlammer(x.name)));
+  function formelZu(namen, bereiche) {
+    const set = new Set(namen.map(flach));
+    const platz = (x) => (bereiche.includes(x.bereich) ? bereiche.indexOf(x.bereich) : x.bereich === "analyse" ? 50 : 99);
+    return formeln().filter((x) => heisst(x, set)).sort((a, b) => platz(a) - platz(b))[0] || null;
+  }
+
+  /* Namen derselben Sache, ohne die Nachbarn aus „A / B“. */
+  const eigeneNamen = (c) => [...c.keys].filter((k) => !c.neben.has(k));
+
+  function antwortZu(c, f) {
+    const alle = eintraege(c);
+    const [beste] = alle.map((e, i) => ({ e, stufe: passt(e.titel, f), i })).sort((a, b) => a.stufe - b.stufe || a.i - b.i);
+    /* „B2C“ steht auf der Seite von „D2C“ und darf deren Namen nicht erben. */
+    const eigen = !c.neben.has(f) && ![...c.neben].some((k) => flach(k) === f);
+    /* „Engagement Rate (GA4)“ rechnet anders als die übrigen Einträge: eigene Formel oder keine. */
+    const sonderfall = beste.stufe === 0 && inKlammer(beste.e.titel) && namenVon(beste.e.titel).length === 1 && flach(beste.e.titel) === f;
+    const namen = eigen && !sonderfall ? eigeneNamen(c) : [f];
+    /* Fragt jemand nach dem Begriff selbst, kommt immer dieselbe Erklärung, egal mit welchem seiner Namen. */
+    const selbst = f === flach(c.name) || (eigen && !sonderfall && (!!DEUTSCH[f] || [...c.keys].some((k) => flach(k) === f) || c.glossar.some((e) => flach(e.begriff) === f)));
+    const eintrag = selbst ? alle[0] : beste.e;
+    return {
+      name: selbst || beste.stufe === 3 ? c.name : beste.e.titel,
+      eintrag,
+      weitere: alle.filter((e, i) => e !== eintrag && alle.findIndex((x) => x.text === e.text && x.titel === e.titel && x.quelle === e.quelle) === i),
+      namen,
+      begriff: eigen ? c : null,
+      seite: c,
+      formel: formelZu(namen, [eintrag.bereich, ...c.bereiche].filter(Boolean)),
+      href: href(c),
+      color: c.color
+    };
+  }
+
+  /* Kennzahl-Namen, die auch ganz Alltägliches heißen. */
+  const FORMEL_ALLGEMEIN = new Set(["umsatz", "wachstum", "gesamtquote", "uebergangsquote"]);
+  /* „Post“ steht nur im Zusatz von „Beitrag (Post)“. */
+  const nurKlammer = (c, f) => !!c && !sucheIndex().genau.has(f) && !DEUTSCH[f] && eintraege(c).every((e) => passt(e.titel, f) === 3);
+
+  /* Ergebnis für die Suche: { antwort }, { auswahl: […] } oder {}. */
+  function nachschlagen(text) {
+    const f = flach(text);
+    if (f.length < 2) return {};
+    const liste = kandidaten(f);
+    const x = sucheIndex().genau.has(f) ? null : formeln().find((y) => heisst(y, new Set([f])));
+    const ausFormel = x && { name: x.name, eintrag: { text: `Kennzahl aus dem Fachgebiet „${x.quelle}“.`, mehr: "", quelle: "" }, weitere: [], namen: [f], begriff: null, formel: x, href: x.href, color: x.color, nurFormel: true };
+    /* „Kontext (Prompt)“ ist nicht einfach „Kontext“: nur anbieten, nicht als Antwort ausgeben. */
+    const nurZusatz = (c) => eintraege(c).every((e) => NUR_VOLL.test(e.titel) && flach(e.titel) !== f);
+    const antworten = [...liste.map((c) => antwortZu(c, f)), ...(ausFormel ? [ausFormel] : [])];
+    if (!antworten.length) return {};
+    const sicher = (a) => !a.nurFormel || !FORMEL_ALLGEMEIN.has(f);
+    if (antworten.length === 1 && !(liste[0] && nurZusatz(liste[0])) && sicher(antworten[0]) && !nurKlammer(liste[0], f)) return { antwort: antworten[0] };
+    /* „MQL / SQL“ ist ein gemeinsamer Eintrag zweier Begriffe: dann deren eigene Namen zeigen. */
+    const doppelt = (a) => antworten.filter((b) => b.name === a.name).length > 1;
+    return { auswahl: antworten.map((a) => (a.seite && doppelt(a) ? { ...a, name: a.seite.name, eintrag: eintraege(a.seite)[0] } : a)) };
+  }
+
+  /* Tippfehler: ähnlich geschriebene Begriffe. */
+  function abstand(a, b, max) {
+    if (Math.abs(a.length - b.length) > max) return max + 1;
+    let vorvor = [];
+    let vor = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i += 1) {
+      const jetzt = [i];
+      for (let j = 1; j <= b.length; j += 1) {
+        jetzt[j] = Math.min(vor[j] + 1, jetzt[j - 1] + 1, vor[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) jetzt[j] = Math.min(jetzt[j], vorvor[j - 2] + 1);
+      }
+      if (Math.min(...jetzt) > max) return max + 1;
+      vorvor = vor;
+      vor = jetzt;
+    }
+    return vor[b.length];
+  }
+  function aehnliche(text, n = 4) {
+    const f = flach(text);
+    if (f.length < 3) return [];
+    const max = f.length < 5 ? 1 : f.length < 10 ? 2 : 3;
+    const beste = new Map();
+    [...sucheIndex().genau].forEach(([k, set]) => {
+      const d = abstand(f, k, max);
+      if (d <= max && k.length > d + 1) set.forEach((c) => { if (!beste.has(c) || beste.get(c) > d) beste.set(c, d); });
+    });
+    return [...beste].sort((a, b) => a[1] - b[1] || Math.abs(anzeige(a[0]).length - f.length) - Math.abs(anzeige(b[0]).length - f.length)).slice(0, n).map(([c]) => anzeige(c));
+  }
 
   /* Begriffe in einem Text, längste zuerst: „Story Points“ ist nicht auch „Story“. */
   function scanne(text) {
@@ -421,11 +616,28 @@
     return liste;
   }
 
+  /* „Siehe auch“ nennt den Namen eines Eintrags: erst im selben Bereich, dann überall, sonst wie in der Suche. */
+  let eintragNamen = null;
+  function sieheZiel(name, gruppe) {
+    if (!eintragNamen) {
+      eintragNamen = new Map();
+      glossaryEntries().forEach((e) =>
+        [e.gruppe, ""].forEach((g) => {
+          const k = `${g}|${schluessel(e.begriff)}`;
+          if (!eintragNamen.has(k)) eintragNamen.set(k, zuEintrag(e.id));
+        })
+      );
+    }
+    const k = schluessel(name);
+    const c = eintragNamen.get(`${gruppe}|${k}`) || eintragNamen.get(`|${k}`) || index().von.get(k) || index().von.get(schluessel(namenVon(name)[0]));
+    return c && c.slug ? c : (nachschlagen(name).antwort || {}).seite || null;
+  }
+
   /* Verwandtschaft: „siehe“-Verweise, Erwähnungen in Erklärungen, gemeinsamer Rundum-Bereich. */
   let netzCache = null;
   function netz() {
     if (netzCache) return netzCache;
-    const { liste, von } = index();
+    const { liste } = index();
     const kanten = new Map(liste.map((c) => [c, new Map()]));
     const verbinde = (a, b, p) => {
       if (a && b && a !== b && kanten.has(a) && kanten.has(b)) kanten.get(a).set(b, (kanten.get(a).get(b) || 0) + p);
@@ -438,7 +650,7 @@
     liste.forEach((c) => {
       c.glossar.forEach((e) => {
         e.siehe.forEach((s) => {
-          const z = von.get(schluessel(s)) || von.get(schluessel(namenVon(s)[0]));
+          const z = sieheZiel(s, e.gruppe);
           verbinde(c, z, 3);
           verbinde(z, c, 2);
         });
@@ -474,7 +686,7 @@
     return `<details class="vk-grafik rd" style="--c:${gr.color}; --c-soft:${hexToSoft(gr.color)};" ${key ? `data-verknuepfung-auf="${esc(key)}"` : ""} ${auf ? "open" : ""}>
       <summary><span><small>${esc(g.b.titel)}</small><strong>${esc(g.x.titel)}</strong></span>${icon("arrowRight")}</summary>
       ${rundumBlock(g.x)}
-      <a class="hit-link" href="${bildHref(g)}">Im Bereich „${esc(g.b.titel)}“ ansehen ${icon("arrowRight")}</a>
+      <a class="hit-link" href="${bildHref(g)}">Im Fachgebiet „${esc(g.b.titel)}“ ansehen ${icon("arrowRight")}</a>
     </details>`;
   }
 
@@ -609,7 +821,7 @@
     };
     const modul = (m) => ort(`m${m.id}`, `Modul ${m.id}: ${m.topic}`, `#/weiterbildung/modul/${m.id}`, m.color);
     const thema = (t) => ort(t.id, t.titel, `#/thema/${encodeURIComponent(t.id)}`, t.farbe || FARBE);
-    c.rundum.forEach(({ b }) => ort(`r${b.id}`, `Rundum: ${b.titel}`, `#/rundum/${b.id}`, rundumGruppe(b).color));
+    c.rundum.forEach(({ b }) => ort(`r${b.id}`, `Fachgebiet: ${b.titel}`, `#/rundum/${b.id}`, rundumGruppe(b).color));
     c.glossar.forEach((e) => {
       const m = wbModules.find((x) => e.gruppe === `wb-${x.id}`);
       const t = themen.find((x) => x.id === e.bereich);
@@ -654,16 +866,13 @@
     return liste.slice(0, n).map(html).join("") + (rest.length ? `<details class="vk-mehr"><summary>${rest.length} weitere zeigen</summary><div class="stack">${rest.map(html).join("")}</div></details>` : "");
   };
 
-  let sucheGesperrt = false;
   function andereTreffer(c) {
     const ks = namen(c).filter((k) => k.length >= 3 && !ZU_ALLGEMEIN.has(k));
     if (!ks.length) return [];
-    sucheGesperrt = true;
     const liste = pluginCall("suche", (text) => {
       const t = norm(text);
       return ks.some((k) => t.includes(` ${k} `));
     }).flat();
-    sucheGesperrt = false;
     return liste.filter((h) => h && h.href && h.titel).slice(0, 12);
   }
 
@@ -679,23 +888,21 @@
     const andere = andereTreffer(c);
     const berichte = allgemein(c) ? [] : texte().berichte.filter((x) => enthaelt(c, x.text));
     const fehler = fragen.filter((e) => mistakes.includes(questionId(e.q))).length;
-    /* Erklärungen ohne Wiederholungen, Rundum zuerst */
+    /* Erklärungen ohne Wiederholungen: Haupterklärung, dann Fachgebiete, dann Module und Themen */
     const gesehen = new Set();
-    const erkl = [
-      ...c.rundum.map((r) => ({ titel: r.t, text: r.kurz, extra: r.bsp, quelle: `Rundum: ${r.b.titel}`, h: `#/rundum/${r.b.id}`, color: rundumGruppe(r.b).color })),
-      ...c.glossar.map((e) => ({ titel: e.begriff, text: e.kurz, extra: e.mehr, quelle: e.quelle, h: `#/begriffe/${encodeURIComponent(e.bereich === "wb" ? e.gruppe : e.bereich)}`, color: e.color }))
-    ].filter((x) => !gesehen.has(x.text) && gesehen.add(x.text));
+    const [haupt, ...weitere] = eintraege(c);
+    const erkl = [haupt, ...weitere.filter((x) => x.bereich), ...weitere.filter((x) => !x.bereich)].filter((x) => !gesehen.has(x.text) && gesehen.add(x.text));
     const erklHtml = (x) =>
-      `<div class="vk-erkl" style="--c:${x.color};">${x.titel !== c.name ? `<strong>${esc(x.titel)}</strong>` : ""}<p>${esc(x.text)}</p>${x.extra ? `<p class="vk-extra">${esc(x.extra)}</p>` : ""}<a href="${x.h}">${esc(x.quelle)}</a></div>`;
+      `<div class="vk-erkl" style="--c:${x.color};">${x.titel !== c.name ? `<strong>${esc(x.titel)}</strong>` : ""}<p>${esc(x.text)}</p>${x.mehr ? `<p class="vk-extra">${esc(x.mehr)}</p>` : ""}<a href="${x.href}">${esc(x.quelle)}</a></div>`;
     const auch = [...new Set([...c.glossar.flatMap((e) => namenVon(e.begriff)), ...c.rundum.map((r) => r.t)])]
       .filter((n, i, l) => schluessel(n) !== schluessel(c.name) && !schluessel(c.name).split(" ").includes(schluessel(n)) && !n.includes(" / ") && l.findIndex((y) => schluessel(y) === schluessel(n)) === i)
       .slice(0, 4);
 
     return {
       title: c.name,
-      back: "#/verknuepfung",
-      crumbs: [{ label: "Start", href: "#/" }, { label: "Wissensnetz", href: "#/verknuepfung" }, { label: anzeige(c) }],
-      html: `${pageHead({ eyebrow: "Wissensnetz", title: esc(c.name), text: auch.length ? `Auch: ${auch.map(esc).join(", ")}` : "", color: c.color })}
+      back: "#/begriffe",
+      crumbs: [{ label: "Start", href: "#/" }, { label: "Begriffe", href: "#/begriffe" }, { label: anzeige(c) }],
+      html: `${pageHead({ eyebrow: "Begriff", title: esc(c.name), text: auch.length ? `Auch: ${auch.map(esc).join(", ")}` : "", color: c.color, aside: starButton(c, true) })}
         <div class="vk-seite">
         <section><article class="card">${erklHtml(erkl[0])}${erkl.length > 1 ? `<details class="vk-mehr"><summary>${plural(erkl.length - 1, "weitere Erklärung", "weitere Erklärungen")}</summary><div class="stack">${erkl.slice(1).map(erklHtml).join("")}</div></details>` : ""}</article></section>
         ${bilder.length ? abschnitt("Grafiken", bilder.length, `<div class="stack">${bilder.map((g, i) => grafikHtml(g, { offen: i === 0 })).join("")}</div>`) : ""}
@@ -719,7 +926,7 @@
             ? abschnitt(
                 "Karteikarten",
                 karten.length,
-                `<div class="stack">${mehr(karten, 3, (k) => `<details class="card hit"><summary><span class="q-meta"><span class="source" style="--c:${k.color};">${k.label}</span></span><strong>${k.front}</strong></summary><p>${k.back}</p><a class="hit-link" href="${k.href}">Zu den Karten ${icon("arrowRight")}</a></details>`)}</div>`
+                `<div class="stack">${mehr(karten, 3, (k) => `<details class="card hit"><summary><span class="q-meta"><span class="source" style="--c:${k.color};">${k.label}</span></span><strong>${k.front}</strong></summary><p>${k.back}</p>${k.href === href(c) ? "" : `<a class="hit-link" href="${k.href}">Zu den Karten ${icon("arrowRight")}</a>`}</details>`)}</div>`
               )
             : ""
         }
@@ -733,7 +940,8 @@
             : ""
         }
         ${andere.length ? abschnitt("Anwenden", 0, `<div class="vk-orte">${andere.map((h) => ortHtml(h.href, h.titel, h.quelle, h.color)).join("")}</div>`) : ""}
-        </div>`
+        </div>`,
+      mount: (root) => wireStars(root.querySelector(".page-head"))
     };
   }
 
@@ -753,56 +961,73 @@
     const alle = shuffle(fragenZu(c));
     /* Offene Fehler zuerst */
     const items = [...alle.filter(offen), ...alle.filter((e) => !offen(e))].slice(0, 10);
-    return quizSeite({ titel: `${anzeige(c)} üben`, eyebrow: "Wissensnetz", back: href(c), color: c.color, items, crumbs: [{ label: "Start", href: "#/" }, { label: anzeige(c), href: href(c) }, { label: "Üben" }] });
+    return quizSeite({ titel: `${anzeige(c)} üben`, eyebrow: "Begriff", back: href(c), color: c.color, items, crumbs: [{ label: "Start", href: "#/" }, { label: anzeige(c), href: href(c) }, { label: "Üben" }] });
   }
 
   /* ==========================================================================
-     Übersicht
+     Für die Liste „Begriffe“ (main.js)
      ========================================================================== */
 
-  function viewUebersicht() {
-    const { liste } = index();
-    const grad = new Map([...netz()].map(([c, k]) => [c, [...k.values()].filter((p) => p >= 1.5).length]));
-    const top = [...liste].sort((a, b) => grad.get(b) - grad.get(a)).slice(0, 18);
+  /* Zweite Namen, unter denen man beim Blättern sucht: „TKP“ führt zu „CPM“. Schreibweisen, die ohnehin daneben stünden, fehlen. */
+  function zweitnamen(c) {
+    const eigen = [c.name, namenVon(c.name)[0]].map(flach);
+    const da = new Set();
+    return [...c.anzeigen]
+      .filter(([k, n]) => {
+        const f = flach(k);
+        if (f.length < 2 || n.includes(" / ") || n.startsWith(".") || da.has(f) || eigen.some((e) => e.startsWith(f.slice(0, 5)) || f.startsWith(e))) return false;
+        da.add(f);
+        return true;
+      })
+      .map(([, n]) => n);
+  }
+
+  let listeCache = null;
+  function liste() {
+    if (!listeCache)
+      listeCache = index().liste.map((c) => {
+        const [haupt] = eintraege(c);
+        return {
+          c, name: c.name, href: href(c), color: c.color, text: haupt.text, letter: glossaryLetter(c.name), zweit: zweitnamen(c), glossar: c.glossar,
+          gebiete: [...new Set(c.rundum.map((r) => r.b.gruppe))],
+          namen: [c.name, ...c.keys].map(schluessel), suchtext: norm(eintraege(c).map((e) => `${e.titel} ${e.text} ${e.mehr}`).join(" "))
+        };
+      });
+    return listeCache;
+  }
+
+  /* Suche in der Liste: erst Namen, die so anfangen, dann Namen, die das enthalten, dann die Erklärungen. */
+  function filtere(text, zeilen) {
+    const q = schluessel(text);
+    if (!q) return zeilen;
+    const f = flach(text);
+    const rang = (z) => {
+      if (z.namen.some((n) => n === q || flach(n) === f)) return 0;
+      if (z.namen.some((n) => n.startsWith(q) || flach(n).startsWith(f))) return 1;
+      if (z.namen.some((n) => ` ${n}`.includes(` ${q}`) || (q.length > 3 && n.includes(q)))) return 2;
+      return q.length > 2 && z.suchtext.includes(q.length > 3 ? q : ` ${q}`) ? 3 : 9;
+    };
+    return zeilen.map((z) => [rang(z), z]).filter(([r]) => r < 9).sort((a, b) => a[0] - b[0]).map(([, z]) => z);
+  }
+
+  /* Begriffe, zu denen es offene Fehler gibt, und solche mit vielen Verbindungen. */
+  function einstiege() {
     const zaehler = new Map();
     mistakeEntries().forEach((e) =>
       begriffeFuer(e, e.q)
         .slice(0, 2)
         .forEach((c) => zaehler.set(c, (zaehler.get(c) || 0) + 1))
     );
-    const schwach = [...zaehler].sort((a, b) => b[1] - a[1]).slice(0, 8);
-    const chip = (c, n = 0) => `<a class="chip" href="${href(c)}">${esc(anzeige(c))}${n ? ` <small>${n}</small>` : ""}</a>`;
+    const grad = new Map([...netz()].map(([c, k]) => [c, [...k.values()].filter((p) => p >= 1.5).length]));
+    const punkt = (c, n = 0) => ({ name: anzeige(c), href: href(c), n });
     return {
-      title: "Wissensnetz",
-      back: "#/",
-      crumbs: [{ label: "Start", href: "#/" }, { label: "Wissensnetz" }],
-      html: `${pageHead({ eyebrow: "Alles zu einem Begriff", title: "Wissensnetz", text: `${liste.length} Begriffe, verbunden mit Grafiken, Karten und Fragen.`, color: FARBE })}
-        <form class="search-box" role="search" onsubmit="return false;">${icon("search")}<input id="vkSuche" type="search" placeholder="Begriff suchen, z. B. Funnel, ROAS, DSGVO …" aria-label="Begriff suchen" autocomplete="off" /></form>
-        <div id="vkListe" aria-live="polite"></div>
-        <div id="vkStart">
-          ${schwach.length ? `<h2 class="section-title spaced">Hier hattest du Fehler</h2><div class="vk-chips">${schwach.map(([c, n]) => chip(c, n)).join("")}</div>` : ""}
-          <h2 class="section-title spaced">Besonders gut vernetzt</h2><div class="vk-chips">${top.map((c) => chip(c)).join("")}</div>
-          <h2 class="section-title spaced">Nach Gebiet</h2>
-          ${RUNDUM_GRUPPEN.map((g) => {
-            const da = liste.filter((c) => c.rundum.some((r) => r.b.gruppe === g.id));
-            return da.length ? `<details class="card hit vk-gebiet"><summary><strong>${esc(g.titel)} <small class="count">${da.length}</small></strong></summary><div class="vk-chips">${da.map((c) => chip(c)).join("")}</div></details>` : "";
-          }).join("")}
-        </div>`,
-      mount(root) {
-        const input = root.querySelector("#vkSuche");
-        input.addEventListener("input", () => {
-          const q = schluessel(input.value);
-          root.querySelector("#vkStart").hidden = !!q;
-          const t = q ? liste.filter((c) => [...c.keys].some((k) => ` ${k}`.includes(` ${q}`) || (q.length > 3 && k.includes(q)))) : [];
-          t.sort((a, b) => b.keys.has(q) - a.keys.has(q));
-          root.querySelector("#vkListe").innerHTML = !q ? "" : t.length ? `<div class="vk-orte">${t.slice(0, 40).map((c) => ortHtml(href(c), c.name, kuerze(kurzVon(c), 90), c.color)).join("")}</div>` : `<div class="empty small">Kein Begriff gefunden.</div>`;
-        });
-      }
+      fehler: [...zaehler].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([c, n]) => punkt(c, n)),
+      vernetzt: [...grad].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([c]) => punkt(c))
     };
   }
 
   /* ==========================================================================
-     Rundum-Bereich: „Hier hängst du noch“
+     Fachgebiet: „Hier hängst du noch“
      ========================================================================== */
 
   /* Wohin gehört eine Frage? Erst eindeutiges Gebiet, dann Grafik, dann Begriff, dann Modul. */
@@ -828,12 +1053,12 @@
     const ids = NACHBARN[b.id] || RUNDUM.filter((x) => x.gruppe === b.gruppe && x !== b).map((x) => x.id);
     const nachbarn = ids.map((id) => RUNDUM.find((x) => x.id === id)).filter(Boolean).slice(0, 4);
     const chips = nachbarn.length ? `<div class="vk-chips">${nachbarn.map((x) => `<a class="chip" href="#/rundum/${x.id}">${esc(x.titel)}</a>`).join("")}</div>` : "";
-    if (!offen.length) return chips ? `<section class="rd-sec vk-haengt"><h2>Verwandte Bereiche</h2>${chips}</section>` : "";
+    if (!offen.length) return chips ? `<section class="rd-sec vk-haengt"><h2>Verwandte Fachgebiete</h2>${chips}</section>` : "";
     return `<section class="rd-sec vk-haengt"><h2>Hier hängst du noch</h2>
-      <article class="card"><p class="rd-text">${plural(offen.length, "offene Fehlerfrage", "offene Fehlerfragen")} zu diesem Bereich.</p>
+      <article class="card"><p class="rd-text">${plural(offen.length, "offene Fehlerfrage", "offene Fehlerfragen")} zu diesem Fachgebiet.</p>
         <div class="stack">${offen.slice(0, 3).map((e) => zeile(e, 140)).join("")}</div>
         <div class="rd-actions"><a class="btn btn-primary" href="#/verknuepfung/fehler/${b.id}">${icon("quiz")} ${offen.length > 1 ? "Diese Fehler üben" : "Diesen Fehler üben"}</a></div></article>
-      ${chips ? `<h3 class="vk-h3">Verwandte Bereiche</h3>${chips}` : ""}
+      ${chips ? `<h3 class="vk-h3">Verwandte Fachgebiete</h3>${chips}` : ""}
     </section>`;
   }
 
@@ -856,25 +1081,32 @@
     quizFeedback,
     rundum,
     view([a, b]) {
-      if (!a) return viewUebersicht();
       if (a === "fehler" && b) return viewFehler(b);
       const c = finde(a);
       if (!c) return viewNotFound();
       return b === "ueben" ? viewUeben(c) : viewBegriff(c);
     },
-    home: () => ({ href: "#/verknuepfung", title: "Wissensnetz", text: "Ein Begriff, alles dazu: Erklärung, Grafiken, Karten und Fragen.", meta: "Verknüpftes Wissen", iconName: "mindmap", color: FARBE }),
-    /* Nur die Begriffsseite, höchstens zwei Treffer: Begriffe selbst zeigt die Suche schon. */
-    suche(matches) {
-      if (sucheGesperrt) return [];
-      const rang = (c) => (matches(c.name) ? 100 : 0) + Math.min(9, c.rundum.length * 2 + c.glossar.length) * 3 - anzeige(c).length;
-      return index()
-        .liste.filter((c) => [c.name, ...c.keys].some((k) => matches(k)))
-        .sort((a, b) => rang(b) - rang(a))
-        .slice(0, 2)
-        .map((c) => ({ titel: c.name, text: "Alles dazu auf einer Seite: Erklärung, Grafiken, Karten, Fragen und Verwandtes.", href: href(c), quelle: "Wissensnetz", color: FARBE }));
+    /* Für Suche und „Begriffe“ in main.js, siehe PLUGINS.md */
+    nachschlag: {
+      liste,
+      filtere,
+      einstiege,
+      zuEintrag,
+      hauptEintrag,
+      seite: href,
+      zuRundum: (b, t) => index().zuRundum.get(`${b.id}|${t}`) || null,
+      flach,
+      nachschlagen,
+      aehnliche,
+      begriffe: () => index().liste.map((c) => ({ c, name: c.name, namen: eigeneNamen(c), eintraege: eintraege(c), href: href(c), color: c.color })),
+      genau(text) {
+        const k = schluessel(text);
+        const c = index().von.get(k);
+        return c && c.slug && !c.neben.has(k) ? c : null;
+      }
     }
   });
 
   /* Nur für Messungen in der Konsole */
-  window.LERN_VERKNUEPFUNG = { grafikFuer, begriffeFuer, bereichVon, index, netz, verwandte, grafikenZu, fragenZu, kartenZu, finde };
+  window.LERN_VERKNUEPFUNG = { grafikFuer, begriffeFuer, bereichVon, index, netz, verwandte, grafikenZu, fragenZu, kartenZu, finde, sieheZiel };
 })();

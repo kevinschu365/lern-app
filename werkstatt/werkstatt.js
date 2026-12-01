@@ -518,22 +518,13 @@ function stand(id, s = laden()) {
   const e = s.a[id] || {};
   return { s1: e.s1 || "", l: { werte: {}, auf: {}, bew: {}, ...(e.l || {}) }, v: Array.isArray(e.v) ? e.v : [], nochmal: e.nochmal || "" };
 }
-let speicherWarnung = false;
 /* Vor jedem Schreiben neu lesen, damit ein zweites Fenster nichts verliert. */
 function aendern(id, fn) {
   const s = laden();
   const e = stand(id, s);
   fn(e);
   s.a[id] = e;
-  try {
-    localStorage.setItem(KEY, JSON.stringify(s));
-    speicherWarnung = false;
-    return true;
-  } catch (error) {
-    if (!speicherWarnung) toast("Konnte nicht speichern. Kopiere deinen Text zur Sicherheit.", "x");
-    speicherWarnung = true;
-    return false;
-  }
+  return saveJSON(KEY, s);
 }
 
 let offen = null;
@@ -924,7 +915,7 @@ function viewAllein(a, vid) {
     ${v.phase >= 3 ? `<section class="card ws-form"><div class="ws-feld"><label for="ws-notiz">Das mache ich beim nächsten Mal anders</label><textarea id="ws-notiz" rows="2" data-ws-notiz${v.ende ? " readonly" : ""}>${esc(v.notiz || "")}</textarea></div></section>
       <p class="ws-status" data-ws-status aria-live="polite">${v.ende ? `Abgeschlossen am ${tag(v.ende)}` : ""}</p>
       <div class="ws-leiste">${v.ende
-        ? `<button class="btn btn-primary" type="button" data-ws="nochmal">${icon("uhr")} In 2 Wochen nochmal</button><a class="btn btn-soft" href="${link(a, 3, "neu")}">Neuer Versuch</a>`
+        ? `${wegKnopf()}<button class="btn ${wegModul() ? "btn-soft" : "btn-primary"}" type="button" data-ws="nochmal">${icon("uhr")} In 2 Wochen nochmal</button><a class="btn btn-soft" href="${link(a, 3, "neu")}">Neuer Versuch</a>`
         : `<button class="btn btn-primary" type="button" data-ws="ende">Versuch abschließen</button>`}
         <button class="btn btn-soft" type="button" data-ws="kopie">${icon("kopie")} Kopieren</button><button class="btn btn-ghost" type="button" data-ws="kopie-muster">Musterlösung kopieren</button>
         <button class="btn btn-ghost" type="button" data-ws="zurueck">${v.ende ? "Wieder öffnen" : "Noch verbessern"}</button></div>` : ""}`;
@@ -933,6 +924,7 @@ function viewAllein(a, vid) {
     ${v.fall === "eigen" ? `<section class="card ws-form"><div class="ws-feld"><label for="ws-fall">Dein eigener Fall</label><small>Branche, Angebot, Ziel, wichtige Fakten. Keine Namen oder Daten von Mandanten und Kunden.</small><textarea id="ws-fall" rows="3" data-ws-fall${v.ende ? " readonly" : ""}>${esc(v.fallText || "")}</textarea></div></section>` : fallBox(a.neu, "Neuer Fall")}
     ${helferLinks(a)}
     <p class="ws-phasen"><span class="${v.phase === 1 ? "is-an" : ""}">Schreiben</span><span class="${v.phase === 2 ? "is-an" : ""}">Bewerten</span><span class="${v.phase >= 3 ? "is-an" : ""}">Vergleichen</span></p>
+    ${v.ende ? wegKnopf() : ""}
     <div data-ws-ziel>${v.phase === 1 ? formular() : bewertung()}</div>
     <p class="ws-mitte"><button class="ws-mini" type="button" data-ws="loeschen">Diesen Versuch löschen</button></p>`;
 
@@ -1009,6 +1001,12 @@ function viewAllein(a, vid) {
 (window.LERN_PLUGINS = window.LERN_PLUGINS || []).push({
   id: "werkstatt",
   route: "werkstatt",
+  uebung(id) {
+    const a = aufgabe(id);
+    if (!a) return null;
+    const e = stand(id);
+    return { titel: a.titel, href: link(a), fertig: fertigeVersuche(e).length > 0, begonnen: !!e.s1 || e.v.length > 0 || Object.keys(e.l.werte).length > 0 };
+  },
   view(teile) {
     sofortSpeichern();
     icons();

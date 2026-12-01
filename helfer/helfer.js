@@ -701,7 +701,7 @@
     return ok;
   }
 
-  const rundumTitel = (id) => (typeof RUNDUM !== "undefined" ? (RUNDUM.find((b) => b.id === id) || {}).titel : "") || "Marketing rundum";
+  const rundumTitel = (id) => (typeof RUNDUM !== "undefined" ? (RUNDUM.find((b) => b.id === id) || {}).titel : "") || "Fachgebiete";
   const box = (art, text) => (text ? `<p class="hf-box is-${art}">${icon(art === "warn" ? "bulb" : art === "fehler" ? "x" : art === "ok" ? "check" : "bulb")}<span>${esc(text)}</span></p>` : "");
   const zaehler = (n, max) => `<span class="hf-zahl${n > max ? " is-zu" : ""}">${n} / ${max}${n > max ? `, ${n - max} zu viel` : ""}</span>`;
   const feld = (id, label, attr, hilfe = "") => `<div class="hf-feld"><label for="hf-${id}">${esc(label)}</label><input id="hf-${id}" data-f="${id}" ${attr} aria-describedby="hf-${id}-h" /><small id="hf-${id}-h" class="hf-hilfe" data-h="${id}">${hilfe}</small></div>`;
@@ -1284,6 +1284,19 @@
 
   /* ---------- Anschlüsse ---------- */
 
+  /* Begriffe, deren Werkzeug anders heißt. */
+  const ZU_BEGRIFF = {
+    newsletter: ["Öffnungsrate", "CTOR", "Zustellrate", "Abmelderate"],
+    stichprobe: ["A/B-Test", "Statistische Signifikanz"],
+    funnel: ["Funnel"],
+    utm: ["UTM-Parameter"],
+    rsa: ["RSA"],
+    snippet: ["Title Tag"],
+    betreff: ["Betreffzeile"],
+    caption: ["Caption"],
+    kontrast: ["Kontrast", "Kontrastverhältnis"]
+  };
+
   window.LERN_PLUGINS.push({
     id: "helfer",
     route: "helfer",
@@ -1303,6 +1316,13 @@
       icons();
       const l = WERKZEUGE.filter((w) => w.rundum === b.id);
       return l.length ? `<section class="rd-sec hf" style="--c:${FARBE}"><h2>Damit arbeiten</h2><ul class="hf-links">${l.map((w) => `<li><a href="${anker(w)}">${icon(w.icon)}<span>${esc(w.gruppe === "listen" ? `Checkliste: ${w.titel}` : w.titel)}</span></a></li>`).join("")}</ul></section>` : "";
+    },
+    /* Werkzeug zu einem Begriff, für die Antwortkarte der Suche. */
+    fuerBegriff(namen) {
+      const glatt = (t) => foldText(t).replace(/[^a-z0-9]/g, "");
+      const n = new Set(namen.map(glatt));
+      const w = WERKZEUGE.find((x) => [x.titel, ...x.titel.split(/ [/&] /), ...(ZU_BEGRIFF[x.id] || [])].some((t) => n.has(glatt(t))));
+      return w ? { href: anker(w), label: w.gruppe === "rechnen" ? "Rechner öffnen" : w.gruppe === "listen" ? "Checkliste öffnen" : "Werkzeug öffnen" } : null;
     },
     suche: (matches) => WERKZEUGE.filter((w) => matches(`${w.titel} ${w.kurz} ${w.suche || ""} Arbeitshelfer ${w.gruppe === "rechnen" ? "Rechner berechnen" : ""}`)).map((w) => ({ titel: w.titel, text: w.kurz, href: anker(w), quelle: w.gruppe === "listen" ? "Checkliste" : "Arbeitshelfer", color: FARBE }))
   });

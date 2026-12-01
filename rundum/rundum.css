@@ -1,4 +1,4 @@
-/* Online-Marketing rundum: Landkarte und Grafik-Bausteine */
+/* Fachgebiete: Landkarte und Grafik-Bausteine */
 
 /* --tint: helle Fläche in Bereichsfarbe, --ct: gut lesbare Schriftfarbe davon */
 .rd, .rd-gebiet, .rd-karte { --tint: color-mix(in srgb, var(--c) 10%, var(--surface)); --ct: var(--c); }
@@ -24,7 +24,7 @@
 .rd-gebiet { margin-top: 32px; scroll-margin-top: calc(74px + env(safe-area-inset-top)); }
 .rd-gebiet > h2 { font-size: 1.25rem; margin-bottom: 12px; color: var(--ct); }
 .rd-gebiet > h2 small { color: var(--muted); font-weight: 500; font-size: 0.88rem; letter-spacing: 0; margin-left: 6px; }
-.rd-gebiet > h2 a { text-decoration: none; }
+.rd-gebiet > h2 a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; text-decoration: none; }
 .rd-gebiet > h2 a:hover { text-decoration: underline; }
 .rd-gebiet .module-tile { align-items: flex-start; }
 .rd-gebiet .module-tile .tile-arrow { align-self: center; }
@@ -91,11 +91,11 @@
 
 /* Begriffe */
 .rd-begriffe { margin: 0; }
-.rd-begriffe > div { display: grid; grid-template-columns: minmax(150px, 230px) minmax(0, 1fr); gap: 4px 20px; padding: 11px 0; border-bottom: 1px solid var(--line); }
-.rd-begriffe > div:first-child { padding-top: 0; }
-.rd-begriffe > div:last-child { border: 0; padding-bottom: 0; }
-.rd-begriffe dt { font-weight: 700; color: var(--ct); overflow-wrap: anywhere; }
-.rd-begriffe dd { margin: 0; color: var(--ink-2); }
+.rd-begriffe.card { list-style: none; padding: 6px 20px; }
+.rd-begriffe a { display: grid; grid-template-columns: minmax(150px, 230px) minmax(0, 1fr); gap: 4px 20px; min-height: 44px; padding: 11px 0; color: inherit; text-decoration: none; }
+.rd-begriffe li + li { border-top: 1px solid var(--line); }
+.rd-begriffe strong { font-weight: 700; color: var(--ct); overflow-wrap: anywhere; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, var(--ct) 45%, transparent); }
+.rd-begriffe span { color: var(--ink-2); overflow-wrap: anywhere; }
 .rd-begriffe em { display: block; font-style: normal; color: var(--muted); font-size: 0.9rem; }
 
 /* Fehler → besser */
@@ -259,7 +259,7 @@
   .rd-funnel-shape { padding-inline: 9%; }
 }
 @media (max-width: 600px) {
-  .rd-begriffe > div { grid-template-columns: minmax(0, 1fr); }
+  .rd-begriffe a { grid-template-columns: minmax(0, 1fr); }
   .rd-fehler > div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .rd-gebiet > h2 small { display: block; margin: 2px 0 0; }
   .rd-saeulen { grid-auto-flow: row; }
@@ -302,7 +302,7 @@
 .rd-reise h3 { margin: 6px 0; font-size: 1.1rem; }
 .rd-reise p { color: var(--ink-2); margin-bottom: 12px; }
 .rd-reise .rd-links { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 0; }
-.rd-link { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 13px; border-radius: 12px; border: 1px solid var(--line-strong); text-decoration: none; font-weight: 600; font-size: 0.92rem; color: var(--ink); }
+.rd-link { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 13px; border-radius: 12px; border: 1px solid var(--line-strong); text-decoration: none; font-weight: 600; font-size: 0.92rem; color: var(--ink); }
 .rd-link .icon { width: 17px; height: 17px; color: color-mix(in srgb, var(--c) 70%, var(--ink)); }
 .rd-link:hover { background: var(--hover); }
 .rd-test-kopf { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 0.9rem; margin-bottom: 10px; }

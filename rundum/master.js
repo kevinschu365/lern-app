@@ -1,7 +1,7 @@
 "use strict";
 
 /* ==========================================================================
-   Master-Teil von „Online-Marketing rundum“
+   Über alle Fachgebiete (in der Leiste unter „Lernen“)
      #/rundum/ganzes   Das große Ganze: eine Kampagne durch alle Bereiche
      #/rundum/test     Master-Test mit Auswertung je Bereich
    ========================================================================== */
@@ -74,8 +74,8 @@ const RUNDUM_WIRKUNG = [
   ["Social Ads", "Texten", "Gewinner-Hooks werden zu Headlines und Betreffzeilen"],
   ["CRM", "Strategie", "Wer kauft wirklich? Die Persona wird genauer"],
   ["PR und Bewertungen", "SEO, GEO, Website", "Erwähnungen und Vertrauen wirken überall"],
-  ["Analyse", "Alle Bereiche", "Zeigt, welche Stufe als Nächstes verbessert wird"],
-  ["Recht", "Alle Bereiche", "Setzt die Grenzen, bevor etwas online geht"]
+  ["Analyse", "Alle Fachgebiete", "Zeigt, welche Stufe als Nächstes verbessert wird"],
+  ["Recht", "Alle Fachgebiete", "Setzt die Grenzen, bevor etwas online geht"]
 ];
 
 const RUNDUM_KANAELE = [
@@ -95,7 +95,7 @@ function viewRundumGanzes(sub) {
     return b ? `<a class="rd-link" href="#/rundum/${b.id}" style="--c:${rundumGruppe(b).color};">${icon(b.icon)}${esc(b.titel)}</a>` : "";
   };
   const zusammen = [
-    { art: "tabelle", titel: "Wer füttert wen?", text: "Kein Bereich arbeitet für sich. Links steht, wer etwas liefert, in der Mitte, wer es nutzt, und rechts, was dadurch besser wird.", spalten: ["Liefert", "Nutzt es", "Was passiert"], zeilen: RUNDUM_WIRKUNG },
+    { art: "tabelle", titel: "Wer füttert wen?", text: "Kein Fachgebiet arbeitet für sich. Links steht, wer etwas liefert, in der Mitte, wer es nutzt, und rechts, was dadurch besser wird.", spalten: ["Liefert", "Nutzt es", "Was passiert"], zeilen: RUNDUM_WIRKUNG },
     { art: "tabelle", titel: "Jeder Kanal in jeder Stufe", text: "Derselbe Kanal hat je nach Stufe eine andere Aufgabe. Lies senkrecht, um eine Stufe zu planen, und waagerecht, um einen Kanal zu planen.", spalten: ["Kanal", "TOFU", "MOFU", "BOFU", "Bindung"], zeilen: RUNDUM_KANAELE },
     { art: "funnel", titel: "Die Kampagne in Zahlen", text: "Ausgedachte Zahlen bei 1.800 € Gesamtkosten. So rechnest du deine eigene Kampagne Stufe für Stufe durch.", stufen: [["60.000", "Impressionen", "TOFU: Menschen sehen Anzeige, Post oder Suchergebnis.", ""], ["1.800", "Besucher", "3 % kommen auf die Seite.", "1 € pro Besucher"], ["180", "Leads", "MOFU: 10 % holen die Checkliste.", "10 € pro Lead"], ["27", "Anfragen", "BOFU: 15 % der Leads fragen an.", "66,67 € pro Anfrage"], ["9", "Mandate", "Ein Drittel der Anfragen wird zum Mandat.", "200 € pro Mandat"]] },
     { art: "erklaerung", titel: "Was sagen dir diese Zahlen?", text: "Eine Zahl allein ist weder gut noch schlecht. Erst mit dem Ziel und dem Wert eines Mandats kannst du entscheiden.", teile: [["Hat es sich gelohnt?", [["Rechnung", "Wenn ein Mandat nach allen übrigen Kosten im Schnitt 500 € einbringt, sind das 9 × 500 = 4.500 €. Bei 1.800 € Werbekosten bleiben 2.700 €. Der ROI beträgt 2.700 ÷ 1.800 = 150 %."]]], ["Wo zuerst verbessern?", [["Rechnung", "Steigt die Leadquote von 10 auf 12 %, werden aus 180 Leads 216 und bei gleichen weiteren Quoten rund 10,8 statt 9 Mandate, also 20 % mehr ohne zusätzliches Werbebudget."], ["Merke", "Eine Verbesserung in einer Stufe wirkt in allen Stufen darunter weiter."]]]] }
@@ -116,18 +116,17 @@ function viewRundumGanzes(sub) {
   const label = aktiv === reiter[0][0] ? "" : reiter.find((r) => r[0] === aktiv)[1];
   return {
     title: "Das große Ganze",
-    lastSub: label ? `Rundum · ${label}` : "Rundum",
-    back: "#/rundum",
-    crumbs: rundumCrumbs({ label: "Das große Ganze" }),
+    back: "#/",
+    crumbs: [{ label: "Start", href: "#/" }, { label: "Das große Ganze" }],
     html: `<div class="rd" style="--c:#0f766e;">
-      ${pageHead({ eyebrow: "Online-Marketing rundum", title: "Das große Ganze", text: "Wie alle Bereiche zusammenarbeiten, gezeigt an einer Kampagne von der Idee bis zur Auswertung.", color: "#0f766e" })}
+      ${pageHead({ eyebrow: "Über alle Fachgebiete", title: "Das große Ganze", text: "Wie alle Fachgebiete zusammenarbeiten, gezeigt an einer Kampagne von der Idee bis zur Auswertung.", color: "#0f766e" })}
       <p class="rd-merke">${icon("bulb")}<span><strong>Das Beispiel</strong>Eine Kanzlei möchte mehr Mandate im Arbeitsrecht. Fall und Zahlen sind ausgedacht. Jeder Schritt nutzt das Ergebnis des vorherigen.</span></p>
       <div class="rd-reiter-start"></div>
       ${rundumReiterHtml(reiter, aktiv, "Das große Ganze")}
       <div class="rd-actions"><a class="btn btn-primary" href="#/rundum/test">${icon("award")} Zum Master-Test</a><a class="btn btn-soft" href="#/rundum/funnel">${icon("journey")} Funnel im Detail</a></div>
     </div>`,
     mount(root) {
-      rundumReiterMount(root, { basis: "#/rundum/ganzes", start: reiter[0][0], titel: "Das große Ganze", sub: "Rundum" });
+      rundumReiterMount(root, { basis: "#/rundum/ganzes", start: reiter[0][0] });
     }
   };
 }
@@ -206,10 +205,10 @@ function viewRundumTest() {
   const letzter = rundumTestStand();
   return {
     title: "Master-Test",
-    back: "#/rundum",
-    crumbs: rundumCrumbs({ label: "Master-Test" }),
+    back: "#/",
+    crumbs: [{ label: "Start", href: "#/" }, { label: "Master-Test" }],
     html: `<div class="rd" style="--c:#0f766e;">
-      ${pageHead({ eyebrow: "Online-Marketing rundum", title: "Master-Test", text: "Gemischte Fragen aus allen 21 Bereichen. Danach siehst du, wo du sicher bist und wo du auffrischen solltest.", color: "#0f766e" })}
+      ${pageHead({ eyebrow: "Über alle Fachgebiete", title: "Master-Test", text: "Gemischte Fragen aus allen 21 Fachgebieten. Danach siehst du, wo du sicher bist und wo du auffrischen solltest.", color: "#0f766e" })}
       <div id="rdTest"><div class="card">
         ${letzter ? `<p class="rd-text">Letzter Test am ${esc(letzter.datum.split("-").reverse().join("."))}: <strong>${letzter.richtig} von ${letzter.gesamt}</strong> richtig.</p>` : `<p class="rd-text">Jede Antwort wird sofort erklärt. Falsche Fragen landen auch in „Meine Fehler“.</p>`}
         <div class="rd-actions"><button class="btn btn-primary" type="button" data-start="1">Kurz: ${RUNDUM.length} Fragen</button><button class="btn btn-soft" type="button" data-start="2">Komplett: ${RUNDUM_TEST.length} Fragen</button></div>
@@ -268,6 +267,7 @@ function rundumTestStart(el, komplett) {
 
   const auswerten = () => {
     saveJSON(RUNDUM_TEST_KEY, { datum: todayStr(), richtig: richtige, gesamt: fragen.length });
+    checkBadgesSoon(true);
     const luecken = [...ergebnis].filter(([, e]) => e.ok < e.n).sort((a, b) => a[1].ok / a[1].n - b[1].ok / b[1].n);
     const gebiete = RUNDUM_GRUPPEN.map((g) => {
       const l = [...ergebnis].filter(([b]) => b.gruppe === g.id).map(([, e]) => e);
@@ -277,8 +277,8 @@ function rundumTestStart(el, komplett) {
       <div class="rd-test-gebiete">${gebiete.map(({ g, ok, n }) => `<div style="--c:${g.color};"><strong>${esc(g.titel)}</strong><span class="rd-test-balken"><span style="width:${n ? (ok / n) * 100 : 0}%"></span></span><span>${ok} / ${n}</span></div>`).join("")}</div></div>
       <section class="rd-sec"><h2>${luecken.length ? "Hier lohnt sich Auffrischen" : "Keine Lücken in dieser Runde"}</h2>
         ${luecken.length ? `<div class="module-grid">${luecken.map(([b, e]) => `<a class="module-tile" href="#/rundum/${b.id}" style="--c:${rundumGruppe(b).color}; --c-soft:${hexToSoft(rundumGruppe(b).color)};"><span class="module-num">${icon(b.icon)}</span><span class="module-info"><strong>${esc(b.titel)}</strong><span>${e.ok} von ${e.n} richtig</span></span><span class="tile-arrow">${icon("arrowRight")}</span></a>`).join("")}</div>` : `<p class="rd-text">${komplett ? "Alle Fragen richtig beantwortet." : "Probier als Nächstes den kompletten Test."}</p>`}
-        ${komplett ? "" : `<p class="source-note">Eine Frage je Bereich ist nur ein Hinweis. Genauer wird es mit dem kompletten Test.</p>`}
-        <div class="rd-actions"><button class="btn btn-primary" type="button" data-neu>${icon("shuffle")} Neue Runde</button><a class="btn btn-soft" href="#/rundum">Zur Landkarte</a></div></section>`;
+        ${komplett ? "" : `<p class="source-note">Eine Frage je Fachgebiet ist nur ein Hinweis. Genauer wird es mit dem kompletten Test.</p>`}
+        <div class="rd-actions"><button class="btn btn-primary" type="button" data-neu>${icon("shuffle")} Neue Runde</button><a class="btn btn-soft" href="#/rundum">Zu den Fachgebieten</a></div></section>`;
     el.querySelector("[data-neu]").addEventListener("click", () => rundumTestStart(el, komplett));
     window.scrollTo(0, 0);
   };

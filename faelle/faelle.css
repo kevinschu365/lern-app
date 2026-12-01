@@ -68,7 +68,7 @@
 .fa-marke { display: inline-block; align-self: flex-start; padding: 3px 10px; border-radius: 99px; font-size: 0.78rem; font-weight: 700; border: 1px solid currentColor; }
 .fa-marke.is-gut { color: var(--pass); background: var(--pass-bg); }
 .fa-marke.is-mittel { color: var(--fail); background: var(--fail-bg); }
-.fa-marke.is-schwach { color: var(--wrong); background: var(--wrong-bg); }
+.fa-marke.is-schwach { color: color-mix(in srgb, var(--wrong) 85%, var(--ink)); background: var(--wrong-bg); }
 .fa-folge { border-left: 4px solid var(--line-strong); }
 .fa-folge.is-gut { border-left-color: var(--pass); }
 .fa-folge.is-mittel { border-left-color: var(--fail); }
@@ -91,7 +91,7 @@
 .fa-verlauf div { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .fa-verlauf p { margin: 6px 0; overflow-wrap: anywhere; }
 .fa-verlauf .fa-zitat { color: var(--ink-2); font-size: 0.92rem; white-space: pre-line; }
-.fa-verlauf summary, .fa-best summary { cursor: pointer; color: var(--ink-2); font-size: 0.92rem; min-height: 32px; }
+.fa-verlauf summary, .fa-best summary { cursor: pointer; color: var(--ink-2); font-size: 0.92rem; min-height: 44px; line-height: 44px; }
 .fa-ab { padding-left: 0; white-space: normal; text-align: left; justify-content: flex-start; text-decoration: underline; text-underline-offset: 3px; }
 .fa-best ol { margin: 6px 0 0; padding-left: 22px; display: grid; gap: 8px; }
 .fa-links .chip { text-decoration: none; padding: 10px 16px; font-size: 0.95rem; color: var(--ink); }

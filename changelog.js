@@ -4,6 +4,29 @@
 
 window.LERN_CHANGELOG = [
   {
+    version: "3.2",
+    datum: "01.12.2026",
+    titel: "Aufgeräumt",
+    neu: [
+      "Alle Fachbegriffe an einem Ort: „Begriffe“ unter Nachschlagen. Suchen oder Buchstabe wählen, ein Tipp zeigt alles zum Begriff: Erklärung, Grafiken, Karten, Fragen und Verwandtes.",
+      "Jeder Begriff hat jetzt eine feste Haupterklärung. „CTA“ und „Call to Action“ zeigen überall dasselbe. Zweite Namen wie „TKP“ führen zum richtigen Begriff.",
+      "★ merkt dir einen Begriff für „Heute dran“, in der Liste und auf seiner Seite. Deine Sterne bleiben erhalten.",
+      "Nachschlagen ist aufgeräumt: Fachgebiete (früher „Online-Marketing rundum“), Begriffe, Formeln & Anleitungen (früher Spickzettel) und Gemerkt. Das Wissensnetz ist in „Begriffe“ aufgegangen.",
+      "Master-Test und „Das große Ganze“ findest du jetzt unter Lernen.",
+      "Suche: Zu einem Fachbegriff steht die Erklärung sofort oben, wenn vorhanden mit Formel, Beispiel und Rechner. Heißt ein Wort Verschiedenes, fragt sie nach. Bei Tippfehlern schlägt sie Ähnliches vor.",
+      "Die übrigen Treffer sind nach Gruppen eingeklappt, Doppeltes ist zusammengefasst. Zurück geht es genau dorthin, wo du warst.",
+      "Module sind ein Lernweg in vier Schritten: Verstehen, Begriffe merken, Wissen prüfen, Anwenden. Ein Knopf zeigt, was als Nächstes dran ist. Alle Karten und Fragen bleiben als kleine Links im Modul.",
+      "„Gelernt“ ergibt sich aus den Schritten. Deine bisherigen Markierungen bleiben erhalten.",
+      "Gleiche Karten sind zusammengelegt: Steht ein Begriff in mehreren Modulen, lernst du ihn nur noch einmal. Dein Lernstand zählt überall mit, im Zweifel gilt der vorsichtigere.",
+      "Fortschritt ist kurz: drei Zahlen zum Antippen, die letzten 14 Tage und deine begonnenen Bereiche.",
+      "Neue Seite „Sichern & Einstellungen“ unter Fortschritt: Sicherung, Lernplan, ausgesetzte Karten, Fokus-Timer, Zahl am App-Symbol und „Was ist neu?“.",
+      "Abzeichen stören nicht mehr beim Lernen, du findest sie unter Fortschritt.",
+      "Klappt das Speichern nicht, sagt dir die App Bescheid. Die Sicherung enthält auch das, was nicht gespeichert werden konnte.",
+      "Fachgebiete heißen einheitlich „Gelesen“ statt „Aufgefrischt“.",
+      "Behoben: Ein Stern wurde nach einem zweiten Besuch der Begriffsliste nicht mehr gespeichert."
+    ]
+  },
+  {
     version: "3.1",
     datum: "01.12.2026",
     titel: "Ruhiger und besser lesbar",
