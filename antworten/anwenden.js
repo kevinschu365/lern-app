@@ -95,5 +95,38 @@
       else q.options[n] = nach;
     });
   });
+  /* Themen-Fragen, Themen-Karten und Begriffe (seit 3.4). main.js maskiert Themen-Texte mit esc(), die Speicher-IDs
+     rechnen mit diesem Text, deshalb hier dieselbe Maskierung. */
+  const maske = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const begriffRueckseite = (b) => `${maske(b.kurz)}${b.mehr ? `<br /><small class="card-more">${maske(b.mehr)}</small>` : ""}`;
+  (B.themen || []).forEach((k) => {
+    const t = (window.LERN_THEMEN || []).find((x) => x && x.id === k.thema);
+    if (!t) return fehler.push(`Thema ${k.thema} fehlt`);
+    if (k.frage) {
+      const treffer = (t.quiz || []).filter((q) => q.frage === k.frage);
+      if (treffer.length !== 1) return fehler.push(`Frage ${k.thema}: ${k.frage} (${treffer.length}x)`);
+      const q = treffer[0];
+      if (k.frageNeu) {
+        altFragen[maske(k.frageNeu)] = maske(k.frage);
+        q.frage = k.frageNeu;
+      }
+      if (k.erklaerung) q.erklaerung = k.erklaerung;
+    } else if (k.vorne) {
+      const treffer = (t.lernkarten || []).filter((c) => c.vorne === k.vorne);
+      if (treffer.length !== 1) return fehler.push(`Karte ${k.thema}: ${k.vorne} (${treffer.length}x)`);
+      const c = treffer[0];
+      const alt = `${maske(c.vorne)}|${maske(c.hinten)}`;
+      c.hinten = k.hinten;
+      altKarten[`${maske(c.vorne)}|${maske(c.hinten)}`] = alt;
+    } else if (k.begriff) {
+      const treffer = (t.begriffe || []).filter((b) => b && b.begriff === k.begriff);
+      if (treffer.length !== 1) return fehler.push(`Begriff ${k.thema}: ${k.begriff} (${treffer.length}x)`);
+      const b = treffer[0];
+      const alt = `${maske(b.begriff)}|${begriffRueckseite(b)}`;
+      if (k.kurz) b.kurz = k.kurz;
+      if (k.mehr) b.mehr = k.mehr;
+      altKarten[`${maske(b.begriff)}|${begriffRueckseite(b)}`] = alt;
+    }
+  });
   if (fehler.length) console.warn("Antwort-Ersatz ungültig:", fehler);
 })();

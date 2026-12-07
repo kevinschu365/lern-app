@@ -246,3 +246,170 @@ window.LERN_BERICHTIGT = {
     }
   ]
 };
+
+/* Version 3.4 (02.12.2026). Quellen, geöffnet am 02.12.2026: Google-Ads-Hilfe (eCPC 2390590, responsive Suchanzeigen 6167122),
+   Google-Analytics-Hilfe (Optimize-Ende 12979939), Privacy Sandbox (Update zu den Plänen), EU-Kommission (WEEE, Richtlinie 2012/19/EU),
+   otto.market (Checkliste), about.instagram.com (Reels), Google Search Central (Leitfaden KI-Funktionen, llms.txt),
+   Google Cloud Blog (Looker Studio heißt wieder Data Studio), Google-Ads-Hilfe (ROI 1722066). */
+window.LERN_BERICHTIGT.karten.push(
+  {
+    modul: 8,
+    vorn: "Enhanced CPC (eCPC)",
+    anfang: "Automatische Gebotsstrategie",
+    hinten: "Frühere Gebotsstrategie: Google erhöhte oder senkte manuelle Gebote je nach Conversion-Chance. Für Suchkampagnen gibt es eCPC seit März 2025 nicht mehr, betroffene Kampagnen laufen mit manuellem CPC weiter."
+  },
+  {
+    modul: 11,
+    vorn: "Otto",
+    anfang: "Deutsches Versandhandel-Marketplace",
+    hinten: "Deutscher Online-Marktplatz (OTTO Market). Aufnahme nur nach Bewerbung. Das Versandlager muss in Deutschland oder der EU liegen, der Firmensitz in Deutschland oder einem der zugelassenen EU-Länder."
+  },
+  {
+    modul: 11,
+    vorn: "WEEE (Waste Electrical and Electronic Equipment)",
+    anfang: "EU-Verordnung",
+    hinten: "EU-Richtlinie 2012/19/EU zur Entsorgung von Elektro- und Elektronik-Altgeräten, in Deutschland umgesetzt im ElektroG. Die Registrierung ist oft Voraussetzung, um Elektronik auf Marktplätzen zu verkaufen."
+  },
+  {
+    modul: 5,
+    vorn: "Reel",
+    anfang: "Ein vertikales Video-Format",
+    hinten: "Vertikales Videoformat auf Instagram und Facebook, ähnlich wie TikTok. Laut Instagram sind bis zu 20 Minuten möglich, Reels über 3 Minuten werden neuen Zuschauern aber nicht empfohlen. Der Algorithmus spielt Reels stark aus."
+  },
+  {
+    modul: 6,
+    vorn: "LLM.txt",
+    anfang: "Eine Textdatei ähnlich robots.txt",
+    hinten: "Gemeint ist meist llms.txt: eine freiwillige Textdatei, die KI-Diensten eine Übersicht über wichtige Inhalte gibt. Google nutzt sie laut eigener Anleitung weder für die Suche noch für deren KI-Funktionen. Ob andere KI-Dienste sie auswerten, ist nicht belegt."
+  },
+  {
+    modul: 3,
+    vorn: "Third-Party Cookies",
+    anfang: "Cookies, die von Drittanbietern",
+    hinten: "Cookies, die nicht die besuchte Website, sondern ein Drittanbieter setzt, z. B. ein Werbenetzwerk. Safari und Firefox blockieren sie weitgehend, Chrome lässt sie laut Google weiter zu. Für Werbe- und Analyse-Cookies braucht es eine Einwilligung."
+  },
+  {
+    modul: 16,
+    vorn: "Third-Party Cookie Deprecation",
+    anfang: "Schrittweise Einstellung",
+    hinten: "Gemeint war die geplante Abschaffung von Third-Party-Cookies in Chrome. Google hat sie aufgegeben: Chrome behält diese Cookies, Privacy-Sandbox-Techniken wie die Topics API sind eingestellt. Safari und Firefox blockieren sie weitgehend, First-Party-Daten bleiben deshalb wichtig."
+  },
+  {
+    modul: 16,
+    vorn: "Google Optimize (eingestellt)",
+    anfang: "Früheres A/B-Testing Tool",
+    hinten: "Früheres A/B-Testing-Werkzeug von Google. Optimize und die Bezahlversion Optimize 360 wurden am 30.09.2023 eingestellt. Ersatz sind andere Testing-Tools wie VWO, AB Tasty oder Convert."
+  },
+  {
+    modul: 16,
+    vorn: "AB Tasty",
+    anfang: "European A/B-Testing",
+    hinten: "Europäische Plattform für A/B-Tests und Personalisierung, auch mit Heatmaps. Oft genutzt als Ersatz für das 2023 eingestellte Google Optimize."
+  },
+  {
+    modul: 16,
+    vorn: "Looker Studio (ehemals Data Studio)",
+    anfang: "Kostenlose Google-Visualisierungsplattform",
+    vornNeu: "Data Studio (2022 bis April 2026: Looker Studio)",
+    hinten: "Kostenlose Google-Plattform für Dashboards, seit April 2026 wieder Data Studio genannt (Bezahlversion: Data Studio Pro). Verbindet GA4, Google Ads, Google Sheets und weitere Quellen zu interaktiven Berichten."
+  }
+);
+window.LERN_BERICHTIGT.fragen.push(
+  {
+    modul: 8,
+    frage: "Welche Bidding-Strategien gehören zu den automatischen (Smart Bidding)?",
+    antworten: { "eCPC, Ziel-CPA, Ziel-ROAS, Conversions oder Klicks maximieren": "Ziel-CPA, Ziel-ROAS, Conversions oder Conversion-Wert maximieren" },
+    erklaerung: "Smart Bidding optimiert per maschinellem Lernen auf Conversions oder Conversion-Wert: Ziel-CPA, Ziel-ROAS, Conversions maximieren und Conversion-Wert maximieren. eCPC gibt es für Suchkampagnen seit März 2025 nicht mehr. „Klicks maximieren“ ist automatisch, aber kein Smart Bidding."
+  },
+  {
+    modul: 8,
+    frage: "Wie viele Anzeigen sollte man mindestens pro Anzeigengruppe haben?",
+    frageNeu: "Wie viele responsive Suchanzeigen empfiehlt Google mindestens pro Anzeigengruppe?",
+    antworten: {
+      "1-2": "Genau eine, mehrere sind nicht erlaubt",
+      "3-5": "Mindestens zwei mit guter Anzeigeneffektivität",
+      "6-10": "Mindestens sechs, damit genug getestet wird",
+      "11-15": "So viele wie möglich, je mehr, desto besser"
+    },
+    erklaerung: "Google empfiehlt mindestens zwei responsive Suchanzeigen pro Anzeigengruppe, jede mit guter oder sehr guter Anzeigeneffektivität. Weitere Anzeigen können helfen, nötig sind sie nicht."
+  },
+  {
+    modul: 11,
+    frage: "Welcher Marktplatz setzt zwingend voraus, dass das Lager in Deutschland sein muss?",
+    frageNeu: "Welcher Marktplatz nimmt Händler nur nach Bewerbung auf und verlangt ein Versandlager in Deutschland oder der EU?",
+    antworten: { Zalando: "Etsy" },
+    erklaerung: "Otto nimmt Händler nur nach Bewerbung auf. Das Versandlager muss in Deutschland oder der EU liegen, der Firmensitz in Deutschland oder einem der zugelassenen EU-Länder (Stand Dezember 2026)."
+  },
+  {
+    modul: 11,
+    frage: "Wie wird man auf Otto Verkäufer?",
+    antworten: { "Per Bewerbung, als etablierter Händler aus Deutschland": "Per Bewerbung, als Händler aus Deutschland oder der EU" },
+    erklaerung: "Otto verlangt eine Bewerbung. Der Firmensitz muss in Deutschland oder einem der zugelassenen EU-Länder liegen, das Versandlager in Deutschland oder der EU."
+  },
+  {
+    modul: 11,
+    frage: "Was ist das WEEE-Programm?",
+    erklaerung: "WEEE ist eine EU-Richtlinie (2012/19/EU) zur Entsorgung von Elektro- und Elektronik-Altgeräten, in Deutschland umgesetzt im ElektroG. Viele Marktplätze verlangen die passende Registrierung."
+  },
+  {
+    modul: 6,
+    frage: "Was sind \"LLM.txt\" und warum sind sie wichtig für GEO?, 1, 2",
+    frageNeu: "Was ist llms.txt, und was sagt Google dazu?",
+    antworten: {
+      "Eine Textdatei, die KI-Modellen Hinweise zum Zitieren der Inhalte gibt": "Eine freiwillige Textdatei, die KI-Diensten wichtige Inhalte auflistet",
+      "Ein Instrument der GEO, um Zitate in KI-Antworten zu steuern": "Für die Google-Suche und ihre KI-Funktionen laut Google nicht nötig"
+    },
+    erklaerung: "llms.txt ist ein freiwilliger Vorschlag: eine Textdatei mit einer Übersicht über wichtige Inhalte für KI-Dienste. Google nutzt sie laut eigener Anleitung für die Suche und deren KI-Funktionen nicht, sie hilft und schadet dort also nicht. Ob andere KI-Dienste sie auswerten, ist nicht belegt."
+  },
+  {
+    modul: 16,
+    frage: "Welche Datenquellen können in Looker Studio verbunden werden?",
+    frageNeu: "Welche Datenquellen können in Data Studio (bis April 2026 Looker Studio) verbunden werden?",
+    erklaerung: "Data Studio verbindet GA4, Google Ads, Google Sheets und weitere Google-Produkte sowie eigene Datenquellen. Social-Media-Konten brauchen einen Connector, Papierbelege erst eine digitale Erfassung."
+  },
+  {
+    modul: 17,
+    frage: "Welche der folgenden Aussagen zu Risiken sind richtig?",
+    erklaerung: "Richtig: Bewertet wird nach Eintrittswahrscheinlichkeit mal Schadensausmaß, und Transferieren heißt, das Risiko an andere abzugeben (z. B. an eine Versicherung). Falsch: Risiken können auch Chancen sein, und Akzeptieren ist ebenfalls eine Strategie, man muss nicht alles vermeiden."
+  },
+  {
+    modul: 17,
+    frage: "Welche Aussagen zum V-Modell sind korrekt?",
+    erklaerung: "Richtig: Das V-Modell erweitert den Wasserfall um Verifizierung und Validierung, die rechte Seite des V steht für die Tests. Falsch: Qualitätssicherung ist dort zentral, und das V-Modell ist klassisch, nicht agil."
+  },
+  {
+    modul: 17,
+    frage: "Welche der folgenden Aussagen zu Kanban sind korrekt?",
+    erklaerung: "Richtig: WIP-Limits reduzieren Multitasking, und ein Board macht den Workflow sichtbar. Falsch: Kanban kennt keine festen Sprints, weder zwei Wochen noch einen Tag."
+  },
+  {
+    modul: 17,
+    frage: "Welche Aussagen zu Design Thinking sind richtig?",
+    erklaerung: "Richtig: Design Thinking umfasst Empathie, Definition, Ideenfindung, Prototyping und Testing und wird oft in der Initialisierungsphase genutzt. Falsch: Getestet wird immer wieder, nicht erst am Ende, und das Problem konkretisiert die Definitions-Phase, nicht die Empathie-Phase."
+  },
+  {
+    modul: 17,
+    frage: "Welche Methoden und Tools sind im Projektmanagement relevant?",
+    erklaerung: "Richtig: Scrum, Kanban und SAFe sind agile Frameworks, Jira, Asana und Trello sind Projekt-Tools. Falsch: Wasserfall und V-Modell sind klassische Methoden, und Gantt-Diagramme lassen sich auch in agilen Projekten nutzen."
+  }
+);
+/* Themen und Begriffe: thema = Themen-ID. Fragen über den alten Fragetext, Karten über die alte Vorderseite,
+   Begriffe über den Begriff. Die Speicher-IDs rechnen weiter mit dem alten Text (antworten/anwenden.js). */
+window.LERN_BERICHTIGT.themen = [
+  {
+    thema: "analytics-kennzahlen",
+    frage: "Eine Seminar-Kampagne der Kanzlei kostet 2.000 € und bringt 5.000 € Gewinn. Wie hoch ist der ROI nach der Formel (Gewinn − Kosten) ÷ Kosten × 100?",
+    frageNeu: "Eine Seminar-Kampagne der Kanzlei kostet 2.000 € und bringt 5.000 € Ertrag. Wie hoch ist der ROI nach der Formel (Ertrag − Kosten) ÷ Kosten × 100?",
+    erklaerung: "ROI = (5.000 € − 2.000 €) ÷ 2.000 € × 100 = 3.000 ÷ 2.000 × 100 = 150 %. Der Gewinn beträgt 3.000 €."
+  },
+  {
+    thema: "analytics-kennzahlen",
+    vorne: "Was ist der Unterschied zwischen ROAS und ROI?",
+    hinten: "ROAS setzt Umsatz ins Verhältnis zu Werbekosten. ROI = (Ertrag − Kosten) ÷ Kosten, also der Gewinn im Verhältnis zu allen Kosten. Er ist deshalb strenger."
+  },
+  {
+    thema: "analytics-kennzahlen",
+    begriff: "ROI (Return on Investment)",
+    mehr: "Formel: ROI = (Ertrag − Kosten) ÷ Kosten × 100. Beispiel: (3.000 − 1.000) ÷ 1.000 = 200 %. Strenger als ROAS, weil er alle Kosten abzieht und damit den Gewinn betrachtet."
+  }
+];

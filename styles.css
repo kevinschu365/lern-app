@@ -2137,3 +2137,10 @@ body.is-typing .run-dock.run-dock.run-dock, body.is-run.is-typing .deck .run-doc
 @media (max-width: 600px) { .progress .bar-num { display: none; } }
 @media (prefers-color-scheme: dark) { .focus-modes button.is-active { color: color-mix(in srgb, var(--fc) 55%, #fff); } }
 .focus-pill { min-height: 44px; }
+
+/* Version 3.4: Zeichen bei aufgelösten Antworten, Fokus auf Überschriften nur bei Tastatur sichtbar */
+.option { position: relative; }
+.option .opt-mark { float: right; margin-left: 10px; font-weight: 800; }
+.option.is-correct .opt-mark { color: var(--pass); }
+.option.is-wrong .opt-mark { color: var(--wrong); }
+h1[tabindex="-1"]:focus:not(:focus-visible), h3[tabindex="-1"]:focus:not(:focus-visible), strong[tabindex="-1"]:focus:not(:focus-visible) { outline: none; }

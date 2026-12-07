@@ -42,6 +42,29 @@ function announce(text) {
   if (el) el.textContent = text;
 }
 
+/* HTML neu zeichnen, ohne dass der Tastatur-Fokus verloren geht: Das zuvor fokussierte Element (gleiche data-Werte)
+   bekommt ihn wieder, sonst das Ersatzziel. Lag der Fokus nicht hier, bleibt alles, wie es ist. */
+function redraw(root, html, fallback = "") {
+  const active = document.activeElement;
+  const had = !!active && active !== root && root.contains(active);
+  const sel = had
+    ? active.tagName.toLowerCase() +
+      [...active.attributes].filter((a) => a.name.startsWith("data-")).map((a) => `[${a.name}="${CSS.escape(a.value)}"]`).join("")
+    : "";
+  root.innerHTML = html;
+  if (!had) return;
+  let target = sel.includes("[") ? root.querySelector(sel) : null;
+  if (!target || target.disabled) target = fallback ? [...root.querySelectorAll(fallback)].find((x) => x.offsetParent !== null) : null;
+  focusQuietly(target);
+}
+
+/* Fokus setzen, ohne zu scrollen. Überschriften und Texte werden dafür fokussierbar gemacht. */
+function focusQuietly(el) {
+  if (!el) return;
+  if (!el.matches("a[href], button, input, select, textarea, summary, [tabindex]")) el.setAttribute("tabindex", "-1");
+  el.focus({ preventScroll: true });
+}
+
 /* Lernrunde: Kopfzeile, Leiste und Seitentitel weichen, bis die Runde endet. */
 function setRun(on) {
   document.body.classList.toggle("is-run", on);
@@ -77,6 +100,9 @@ document.addEventListener("click", (event) => {
    So rechnet die App damit weiter und die Sicherung enthält es. Muss vor dem ersten loadJSON stehen:
    Sonst scheitert das Laden still, und der leere Stand überschreibt später den echten. */
 const unsaved = new Map();
+/* Was dieses Fenster zuletzt je Schlüssel gelesen oder geschrieben hat. Weicht der Speicher davon ab,
+   hat ein anderes Fenster geschrieben, dann wird vor dem nächsten Schreiben neu gelesen (syncState). */
+const lastRaw = new Map();
 
 const wbModules = window.modules || [];
 const themen = (window.LERN_THEMEN || []).filter((t) => t && t.id && t.titel);
@@ -109,10 +135,9 @@ const WEITERBILDUNG = {
   farbe: "#2563eb"
 };
 
-const learnedModules = new Set(
-  loadJSON(LEARNED_KEY, []).filter((id) => wbModules.some((m) => m.id === id))
-);
-const deckState = loadJSON(DECK_KEY, {});
+const loadLearned = () => loadChecked(LEARNED_KEY, [], Array.isArray).filter((id) => wbModules.some((m) => m.id === id));
+const learnedModules = new Set(loadLearned());
+const deckState = loadChecked(DECK_KEY, {}, isObjectValue);
 
 /* ---------- Icons (Lucide-Stil, inline SVG) ---------- */
 
@@ -167,12 +192,70 @@ function esc(value) {
 }
 
 function loadJSON(key, fallback) {
+  let raw = null;
   try {
-    const raw = unsaved.has(key) ? unsaved.get(key) : window.localStorage.getItem(key);
+    if (unsaved.has(key)) raw = unsaved.get(key);
+    else {
+      raw = window.localStorage.getItem(key);
+      lastRaw.set(key, raw);
+    }
     return raw ? JSON.parse(raw) : fallback;
   } catch (error) {
+    if (raw) quarantine(key, raw);
     return fallback;
   }
+}
+
+function isObjectValue(v) {
+  return !!v && typeof v === "object" && !Array.isArray(v);
+}
+
+function rawOf(key) {
+  try {
+    return window.localStorage.getItem(key);
+  } catch (error) {
+    return null;
+  }
+}
+
+/* Lädt einen Wert und prüft seine Form. Passt sie nicht, wird der Inhalt beiseitegelegt, bevor ihn
+   ein leerer Stand überschreiben kann. */
+function loadChecked(key, fallback, ok) {
+  const value = loadJSON(key, undefined);
+  if (value === undefined) return fallback;
+  if (ok(value)) return value;
+  quarantine(key, unsaved.has(key) ? unsaved.get(key) : rawOf(key));
+  return fallback;
+}
+
+/* Beschädigten Inhalt unter „lernwelt-defekt-…“ aufheben (nicht Teil der Sicherung) und einmal melden. */
+let damageShown = false;
+function quarantine(key, raw) {
+  try {
+    const copy = `lernwelt-defekt-${key}`;
+    const old = window.localStorage.getItem(copy);
+    if (old !== raw) window.localStorage.setItem(old === null ? copy : `${copy}-${Date.now()}`, String(raw));
+  } catch (error) {
+    /* kein Platz: die Meldung kommt trotzdem */
+  }
+  console.error("Beschädigter Speicherwert beiseitegelegt:", key);
+  if (damageShown) return;
+  damageShown = true;
+  const show = () => {
+    const el = document.createElement("div");
+    el.className = "storage-alert";
+    el.setAttribute("role", "alert");
+    el.innerHTML = `
+      <strong>Ein Teil deines Lernstands war beschädigt.</strong>
+      <p>Die App hat ihn beiseitegelegt und rechnet ohne ihn weiter. Spiele am besten deine letzte Sicherung ein.</p>
+      <div><a class="btn btn-primary" href="#/einstellungen">Zur Sicherung</a><button class="btn btn-soft" type="button">Schließen</button></div>`;
+    el.addEventListener("click", (event) => {
+      if (event.target.closest("a, button")) el.remove();
+    });
+    document.body.appendChild(el);
+  };
+  if (document.body) show();
+  else document.addEventListener("DOMContentLoaded", show);
 }
 
 /* Nach dem Einspielen einer Sicherung bis zum Neuladen nichts mehr schreiben. */
@@ -191,21 +274,26 @@ function flushUnsaved() {
     try {
       window.localStorage.setItem(k, text);
       unsaved.delete(k);
+      lastRaw.set(k, text);
     } catch (error) {
       /* bleibt vorgemerkt, die App läuft weiter */
     }
   });
   if (unsaved.size) showStorageAlert();
-  else document.querySelector(".storage-alert")?.remove();
+  else if (storageAlertShown) {
+    document.querySelector(".storage-alert.is-full")?.remove();
+    /* Klappt das Speichern wieder, darf der nächste Engpass erneut gemeldet werden. */
+    storageAlertShown = false;
+  }
 }
 
-/* Einmal je Sitzung: Es wird gerade nichts gespeichert. */
+/* Einmal je Engpass: Es wird gerade nichts gespeichert. */
 let storageAlertShown = false;
 function showStorageAlert() {
   if (storageAlertShown) return;
   storageAlertShown = true;
   const el = document.createElement("div");
-  el.className = "storage-alert";
+  el.className = "storage-alert is-full";
   el.setAttribute("role", "alert");
   el.innerHTML = `
     <strong>Dein Lernstand wird gerade nicht gespeichert.</strong>
@@ -404,6 +492,13 @@ function mixOptions(q) {
   };
 }
 
+/* Nach der Auflösung: ✓ und ✗ zusätzlich zur Farbe, dazu Klartext für Bildschirmleser. */
+function optionMark(right, chosen) {
+  if (!right && !chosen) return "";
+  const text = right ? (chosen ? "richtig, deine Wahl" : "richtig") : "falsch, deine Wahl";
+  return `<span class="opt-mark" aria-hidden="true">${right ? "✓" : "✗"}</span><span class="sr-only"> (${text})</span>`;
+}
+
 function sameSelection(a, b) {
   return a.length === b.length && a.every((v) => b.includes(v));
 }
@@ -415,19 +510,48 @@ const MISTAKES_KEY = "lernapp-mistakes";
 const LAST_KEY = "lernapp-last";
 const LAST_PRACTICE_KEY = "lernapp-last-praxis";
 
-const knownCards = new Set(loadJSON(KNOWN_KEY, []));
+const isTextArray = (v) => Array.isArray(v) && v.every((x) => typeof x === "string");
+const knownCards = new Set(loadChecked(KNOWN_KEY, [], isTextArray));
 /* Liste der Fehler-IDs (Format unverändert). Der Stand je Fehler liegt getrennt in mistakeDays:
    { <id>: { tage: ["2026-11-30", …], zuletzt: "2026-11-30" } }. Alte Einträge ohne Stand beginnen bei 0 Tagen. */
 const MISTAKE_DAYS_KEY = "lernapp-fehler-tage";
 const MISTAKE_GOAL = 3;
-let mistakes = loadJSON(MISTAKES_KEY, []);
-if (!Array.isArray(mistakes)) mistakes = [];
-let mistakeDays = loadJSON(MISTAKE_DAYS_KEY, {});
-if (!mistakeDays || typeof mistakeDays !== "object" || Array.isArray(mistakeDays)) mistakeDays = {};
-Object.keys(mistakeDays).forEach((id) => {
-  const e = mistakeDays[id];
-  if (!mistakes.includes(id) || !e || !Array.isArray(e.tage)) delete mistakeDays[id];
-});
+let mistakes = loadChecked(MISTAKES_KEY, [], isTextArray);
+let mistakeDays = loadMistakeDays();
+function loadMistakeDays() {
+  const days = loadChecked(MISTAKE_DAYS_KEY, {}, isObjectValue);
+  Object.keys(days).forEach((id) => {
+    const e = days[id];
+    if (!mistakes.includes(id) || !e || !Array.isArray(e.tage)) delete days[id];
+  });
+  return days;
+}
+
+/* Ein anderes Fenster hat geschrieben: den Stand im Arbeitsspeicher neu lesen. Läuft vor jedem Schreiben
+   und wenn der Speicher sich ändert. Was hier noch nicht gespeichert werden konnte, geht vor. */
+function syncState() {
+  const changed = (key) => !unsaved.has(key) && rawOf(key) !== (lastRaw.has(key) ? lastRaw.get(key) : null);
+  if (changed(SRS_KEY)) srs = loadChecked(SRS_KEY, {}, isObjectValue);
+  if (changed(KNOWN_KEY)) {
+    const next = loadChecked(KNOWN_KEY, [], isTextArray);
+    knownCards.clear();
+    next.forEach((id) => knownCards.add(id));
+  }
+  if (changed(MISTAKES_KEY) || changed(MISTAKE_DAYS_KEY)) {
+    mistakes = loadChecked(MISTAKES_KEY, [], isTextArray);
+    mistakeDays = loadMistakeDays();
+  }
+  if (changed(LEARNED_KEY)) {
+    const next = loadLearned();
+    learnedModules.clear();
+    next.forEach((id) => learnedModules.add(id));
+  }
+  if (changed(DECK_KEY)) {
+    const next = loadChecked(DECK_KEY, {}, isObjectValue);
+    Object.keys(deckState).forEach((k) => delete deckState[k]);
+    Object.assign(deckState, next);
+  }
+}
 
 function hashText(text) {
   let h = 5381;
@@ -487,6 +611,7 @@ function writeIds(id) {
 
 /* Eine Karte bewerten. */
 function rateCard(id, rating) {
+  syncState();
   const known = isKnown(id);
   const paused = loadPaused()[id];
   const ids = writeIds(id);
@@ -522,6 +647,7 @@ function inFocus(plan) {
 
 function recordAnswer(q, correct, confidence = "") {
   if (!q || q.type === "open") return null;
+  syncState();
   trackActivity("frage", correct);
   const id = questionId(q);
   if (correct) srsRate(id, confidence === "geraten" ? 2 : confidence === "sicher" ? 4 : 3);
@@ -649,7 +775,10 @@ function allCards() {
   });
   /* Rundum-Karten erst, wenn sie einmal gelernt wurden */
   rundumAllCards().filter((c) => srs[cardId(c)]).forEach((c) => list.push(c));
-  list.push(...learnedCoreTerms().filter((c) => !starredCards.has(cardId(c))));
+  /* Begriffe, die einmal gelernt wurden (auch ohne Stern), laufen in der Wiederholung mit. */
+  termCards().forEach(({ card, id }) => {
+    if (srs[id] && !starredCards.has(id)) list.push(card);
+  });
   return list;
 }
 
@@ -674,7 +803,7 @@ const SRS_DAYS = [0, 2, 4, 8, 16, 35, 70, 140];
 const SRS_MAX_BOX = SRS_DAYS.length - 1;
 const NEW_CARDS_PER_DAY = 10;
 const NEW_QUESTIONS_PER_DAY = 5;
-let srs = loadJSON(SRS_KEY, {});
+let srs = loadChecked(SRS_KEY, {}, isObjectValue);
 let srsMigrated = false;
 
 function addDays(n) {
@@ -711,28 +840,37 @@ function isDueReview(id) {
   return !!e && e.due <= todayStr();
 }
 
-function nextBox(id, rating) {
+/* Heute schon bewertet (auch „Nochmal“)? Dann steigt die Karte heute nicht weiter. */
+function ratedEarlierToday(id) {
+  return !!ratedToday(loadDay())[mainId(id)];
+}
+
+function nextBox(id, rating, again = ratedEarlierToday(id)) {
   const now = srsOf(id);
   const box = (now && now.box) || 0;
   if (rating === 1) return 1;
   if (rating === 2) return Math.max(1, box);
+  /* Höchstens ein Schritt pro Tag: Wer heute schon bewertet hat (z. B. erst „Nochmal“), bleibt im Fach. */
+  if (again && now) return Math.max(1, box);
   /* Die langen Abstände (ab Fach 6) gibt es nur für echte Wiederholungen am Fälligkeitstag,
      nicht für mehrfaches Üben am selben Tag. */
   const max = !now || isDueReview(id) ? SRS_MAX_BOX : Math.max(5, Math.min(box, SRS_MAX_BOX));
   return Math.min(max, box + (rating === 3 ? 1 : 2));
 }
 
-function previewDays(id, rating) {
+function previewDays(id, rating, again = ratedEarlierToday(id)) {
   if (rating === 1) return 0;
   if (rating === 2) return 1;
-  return SRS_DAYS[nextBox(id, rating)];
+  return SRS_DAYS[nextBox(id, rating, again)];
 }
 
 function srsRate(id, rating, overrideDays = null) {
+  syncState();
+  const again = ratedEarlierToday(id);
   noteRated(id, isDueReview(id));
   const e = srsOf(id) || {};
-  const box = nextBox(id, rating);
-  const days = overrideDays !== null ? overrideDays : previewDays(id, rating);
+  const box = nextBox(id, rating, again);
+  const days = overrideDays !== null ? overrideDays : previewDays(id, rating, again);
   const next = { box, due: addDays(days), n: (e.n || 0) + 1, first: e.first || todayStr() };
   writeIds(id).forEach((x) => (srs[x] = { ...next }));
   saveJSON(SRS_KEY, srs);
@@ -773,6 +911,8 @@ const DUE_QUESTIONS_PER_ROUND = 10;
 const CATCHUP_DEFAULT = 30;
 const CATCHUP_MORE = 10;
 const CATCHUP_PAUSE_DAYS = 4;
+/* Ab so viel mal der Aufhol-Menge fällig kommt nichts Neues dazu. */
+const BACKLOG_FACTOR = 1.5;
 
 function wholeNumber(value, min, max, fallback) {
   const n = Math.round(Number(value));
@@ -1001,6 +1141,7 @@ function buildTodaySession() {
   const stillDue = new Set([...dueCardsAll.map(cId), ...dueQuestionsAll.map(qId)]);
   const doneToday = Object.keys(rated).filter((id) => rated[id] === 1 && !stillDue.has(id)).length;
   const catchUp = catchUpRunning(plan, dueTotal + doneToday);
+  const backlog = !catchUp && dueTotal > plan.aufholMenge * BACKLOG_FACTOR;
 
   let dueCards;
   let newCards = [];
@@ -1036,11 +1177,13 @@ function buildTodaySession() {
       .slice(0, DUE_QUESTIONS_PER_ROUND);
     const pool = newCardPool(everyCard, inScope, paused);
     const ready = new Set(pool.now.filter((c) => !usedFronts.has(frontKey(c)) && !ratedFronts.has(frontKey(c))).map(cardId));
-    newCards = pickNew(cards.filter(inScope), cardId, plan.neueKarten - introducedToday("c"), (c) => ready.has(cardId(c)));
+    /* Großer Rückstand: erst Wiederholen, dann wieder Neues (wie Anki bei Rückstand). */
+    const room = (limit, prefix) => (backlog ? 0 : limit - introducedToday(prefix));
+    newCards = pickNew(cards.filter(inScope), cardId, room(plan.neueKarten, "c"), (c) => ready.has(cardId(c)));
     const newQs = pickNew(
       closed.filter((e) => inScope(e) && !mistakeIds.has(qId(e)) && !blocked.has(qId(e))),
       qId,
-      plan.neueFragen - introducedToday("q"),
+      room(plan.neueFragen, "q"),
       () => true
     );
     questions = shuffle([...mistakeQs, ...dueQs, ...newQs]);
@@ -1056,7 +1199,8 @@ function buildTodaySession() {
     catchUp: catchUp ? { menge: plan.aufholMenge + day.extra, fertig: doneToday } : null,
     dueTotal,
     rest: [...stillDue].filter((id) => !picked.has(id)).length,
-    held
+    held,
+    backlog
   };
 }
 
@@ -1169,11 +1313,11 @@ function todayNotes(s) {
       </div>`);
     return notes.join("");
   }
-  if (s.dueTotal > s.plan.aufholMenge * 1.5) {
+  if (s.backlog) {
     notes.push(`
       <div class="plan-note">
         <strong>${s.dueTotal} Wiederholungen sind fällig.</strong>
-        <p>Zu viel auf einmal? Im Aufhol-Modus sind es ${s.plan.aufholMenge} pro Tag, ohne neue Karten.</p>
+        <p>Darum kommt gerade nichts Neues dazu, bis es wieder höchstens ${Math.floor(s.plan.aufholMenge * BACKLOG_FACTOR)} sind. Lieber kleinere Portionen? Im Aufhol-Modus sind es ${s.plan.aufholMenge} pro Tag.</p>
         <div class="plan-note-actions">${btn("aufholen", "Lieber in Ruhe aufholen")}</div>
       </div>`);
   } else if (s.rest > s.held) {
@@ -1471,6 +1615,8 @@ function currentRoute(hash = location.hash) {
 }
 
 let lastHash = "";
+/* Für welchen Tag die Seite zuletzt gezeichnet wurde (App über Nacht im Hintergrund). */
+let renderedDay = "";
 
 /* Seiten, die auch von „Sichern & Einstellungen“ aus geöffnet werden, führen dann dorthin zurück. */
 const SETTINGS_HASH = "#/einstellungen";
@@ -1507,6 +1653,7 @@ function render() {
   if (from === SETTINGS_HASH && location.hash !== from) settingsTarget = location.hash;
   else if (location.hash !== settingsTarget) settingsTarget = "";
   lastHash = location.hash;
+  renderedDay = todayStr();
   updateModulWeg(route);
   let view;
 
@@ -1596,6 +1743,10 @@ function render() {
   void appEl.offsetWidth;
   appEl.classList.add("is-entering");
   if (typeof view.mount === "function") view.mount(appEl);
+  /* Fokus an den Seitenanfang, damit Tastatur und Bildschirmleser nicht im Leeren stehen (außer die Seite setzt ihn selbst). */
+  if (!document.activeElement || document.activeElement === document.body || !document.activeElement.isConnected) {
+    focusQuietly([...appEl.querySelectorAll("h1, .question h3, .flip")].find((x) => x.offsetParent !== null));
+  }
   document.title = view.title ? `${view.title} · Lernwelt` : "Lernwelt";
   announce(view.title || "Start");
   window.scrollTo(0, 0);
@@ -2033,9 +2184,41 @@ function coreCards(m) {
   return coreCache.get(m.id);
 }
 
-/* Kernkarten ohne Gegenstück im Modul laufen nach dem ersten Lernen in „Heute dran“ mit. */
-function learnedCoreTerms() {
-  return wbModules.flatMap((m) => coreCards(m).filter((c) => !c.own && srs[c.id]).map((c) => c.card));
+/* Alle Begriffe als Karte, einmal berechnet. Gelernte laufen in „Heute dran“ mit (allCards). */
+let termCardCache = null;
+function termCards() {
+  if (!termCardCache) {
+    termCardCache = glossaryEntries().map((e) => {
+      const card = { ...termToCard(e), gruppe: e.gruppe };
+      return { card, id: cardId(card) };
+    });
+  }
+  return termCardCache;
+}
+
+/* Begriff und gleichnamige Modulkarte teilen sich den Lernstand, wie in den Kernkarten schon angenommen.
+   Es wird nichts gespeichert, nur beim Lesen verbunden (wie antworten/karten.js). Läuft einmal beim Start. */
+function linkCoreTwins() {
+  wbModules.forEach((m) =>
+    coreCards(m).forEach((c) => {
+      const [card, term] = c.ids;
+      if (!c.own || card === term) return;
+      const a = cardGroups.get(card);
+      const b = cardGroups.get(term);
+      if (a && b) return;
+      if (a) {
+        a.push(term);
+        cardGroups.set(term, a);
+      } else if (b) {
+        b.push(card);
+        cardGroups.set(card, b);
+      } else {
+        const g = [card, term];
+        cardGroups.set(card, g);
+        cardGroups.set(term, g);
+      }
+    })
+  );
 }
 
 function coreStand(m) {
@@ -2322,6 +2505,7 @@ function viewModulePath(m) {
       const toggle = root.querySelector("#learnedToggle");
       if (!toggle) return;
       toggle.addEventListener("click", () => {
+        syncState();
         if (learnedModules.has(m.id)) learnedModules.delete(m.id);
         else learnedModules.add(m.id);
         saveJSON(LEARNED_KEY, [...learnedModules]);
@@ -2548,7 +2732,8 @@ function mountExam(el, getPool = weiterbildungExamPool, count = EXAM_QUESTION_CO
     questions.forEach((entry, i) => {
       const sel = selections[i] || [];
       const isRight = sameSelection(sel, entry.q.correct);
-      recordAnswer(entry.q, isRight);
+      /* Nicht beantwortet zählt im Ergebnis als falsch, ändert aber nichts am Lernstand. */
+      if (sel.length) recordAnswer(entry.q, isRight);
       if (isRight) {
         correct += 1;
         return;
@@ -2585,7 +2770,7 @@ function mountExam(el, getPool = weiterbildungExamPool, count = EXAM_QUESTION_CO
             if (sel.includes(oi)) cls.push("is-selected");
             if (result && entry.q.correct.includes(oi)) cls.push("is-correct");
             if (result && sel.includes(oi) && !entry.q.correct.includes(oi)) cls.push("is-wrong");
-            return `<button class="${cls.join(" ")}" type="button" data-q="${i}" data-o="${oi}" ${result ? "disabled" : ""}>${opt}</button>`;
+            return `<button class="${cls.join(" ")}" type="button" data-q="${i}" data-o="${oi}" ${result ? "disabled" : `aria-pressed="${sel.includes(oi)}"`}>${opt}${result ? optionMark(entry.q.correct.includes(oi), sel.includes(oi)) : ""}</button>`;
           })
           .join("");
         return `
@@ -2629,20 +2814,25 @@ function mountExam(el, getPool = weiterbildungExamPool, count = EXAM_QUESTION_CO
         </section>`;
     }
 
-    el.innerHTML = `
+    redraw(el, `
       ${resultMarkup}
       <div class="stack">${list}</div>
       ${
         result
           ? `<div class="sticky-action"><button class="btn btn-primary" type="button" data-action="restart">${icon("shuffle")} Neue Prüfung mit anderen Fragen</button></div>`
           : `<div class="sticky-action"><span class="sticky-info">${answered} von ${questions.length} beantwortet</span><button class="btn btn-primary" type="button" data-action="submit">Prüfung auswerten</button></div>`
-      }`;
+      }`, ".question h3, .exam-result");
   };
 
   el.addEventListener("click", (event) => {
     const btn = event.target.closest("button");
     if (!btn) return;
-    if (btn.dataset.action === "submit") return evaluate();
+    if (btn.dataset.action === "submit") {
+      const open = questions.length - Object.values(selections).filter((s) => s.length).length;
+      if (open === questions.length) return toast("Beantworte zuerst mindestens eine Frage.", "x");
+      if (open && !window.confirm(`${open === 1 ? "1 Frage ist" : `${open} Fragen sind`} noch offen. Trotzdem auswerten? Offene Fragen zählen im Ergebnis als falsch, ändern aber nichts an deinem Lernstand.`)) return;
+      return evaluate();
+    }
     if (btn.dataset.action === "restart") return start();
     if (btn.dataset.q !== undefined && !result) {
       const qi = Number(btn.dataset.q);
@@ -2823,7 +3013,7 @@ function mountQuiz(el, rawItems, { color = "#2563eb", onReshuffle, record = true
           if (a.selected.includes(oi)) cls.push("is-selected");
           if (a.checked && q.correct.includes(oi)) cls.push("is-correct");
           if (a.checked && a.selected.includes(oi) && !q.correct.includes(oi)) cls.push("is-wrong");
-          return `<button class="${cls.join(" ")}" type="button" data-o="${oi}" ${a.checked ? "disabled" : ""}>${opt}</button>`;
+          return `<button class="${cls.join(" ")}" type="button" data-o="${oi}" ${a.checked ? "disabled" : `aria-pressed="${a.selected.includes(oi)}"`}>${opt}${a.checked ? optionMark(q.correct.includes(oi), a.selected.includes(oi)) : ""}</button>`;
         })
         .join("")}</div>`;
     }
@@ -2896,12 +3086,12 @@ function mountQuiz(el, rawItems, { color = "#2563eb", onReshuffle, record = true
         : `<button class="btn btn-primary" data-action="check" type="button" ${isReady(q, a) ? "" : "disabled"}>Prüfen</button>`;
     }
 
-    el.innerHTML = `
+    redraw(el, `
       <div class="quiz" style="--c:${color};">
         ${runTop(run, progress, `<span class="sr-only">Frage </span>${index + 1} / ${items.length}`, speakButton() + moreMenu(run ? run.menu || [] : []))}
         <article class="card question">
           ${source || kind || chip ? `<div class="q-meta">${kind ? `<span class="kind">${kind}</span>` : ""}${source}${chip}</div>` : ""}
-          <h3>${q.prompt}</h3>
+          <h3 tabindex="-1">${q.prompt}</h3>
           ${bodyFor(q, a)}
         </article>
         <div class="run-dock">
@@ -2911,7 +3101,7 @@ function mountQuiz(el, rawItems, { color = "#2563eb", onReshuffle, record = true
             ${actions}
           </div>
         </div>
-      </div>`;
+      </div>`, ".question h3");
   };
 
   const drawSummary = () => {
@@ -2922,7 +3112,7 @@ function mountQuiz(el, rawItems, { color = "#2563eb", onReshuffle, record = true
     if (run) setRun(false);
     checkBadgesSoon(true);
     announce(`Runde geschafft. ${right} von ${total} richtig.`);
-    el.innerHTML = `
+    redraw(el, `
       <div class="quiz" style="--c:${color};">
         <div class="bar"><span style="width:100%"></span></div>
         <div class="result-banner ${pct >= EXAM_PASS_PERCENTAGE ? "is-pass" : "is-fail"}">
@@ -2936,7 +3126,7 @@ function mountQuiz(el, rawItems, { color = "#2563eb", onReshuffle, record = true
           ${run ? `<a class="btn btn-soft" href="${run.close}">Fertig</a>` : ""}
         </div>
         <div class="quiz-extra"></div>
-      </div>`;
+      </div>`, ".result-banner strong");
     if (onFinish) onFinish({ right, total, pct, extra: el.querySelector(".quiz-extra") });
   };
 
@@ -3081,6 +3271,7 @@ function mountDeck(el, cards, { key = null, color = "#2563eb", soft = null, sess
 
   const persist = () => {
     if (!key || mode !== "alle" || session) return;
+    syncState();
     deckState[key] = { index: pos };
     saveJSON(DECK_KEY, deckState);
   };
@@ -3135,7 +3326,7 @@ function mountDeck(el, cards, { key = null, color = "#2563eb", soft = null, sess
   const draw = () => {
     if (!order.length) {
       const next = nextDueLabel(ids.filter((id) => !paused[id]));
-      el.innerHTML = `
+      redraw(el, `
         <div class="deck" style="--c:${color}; --c-soft:${soft || hexToSoft(color, 0.14)};">
           ${header()}
           ${undoHtml()}
@@ -3144,7 +3335,7 @@ function mountDeck(el, cards, { key = null, color = "#2563eb", soft = null, sess
             <div><strong>${session ? doneTitle : "Alles gelernt, was heute dran ist!"}</strong><p>${next ? `Nächste Wiederholung: ${next}.` : "Stark."}</p></div>
           </div>
           ${session ? "" : `<div class="quiz-nav wrap"><button class="btn btn-soft" type="button" data-mode="alle">Alle Karten ansehen</button></div>`}
-        </div>`;
+        </div>`, ".result-banner strong");
       if (session && onDone) onDone();
       else checkBadgesSoon(true);
       return;
@@ -3161,7 +3352,7 @@ function mountDeck(el, cards, { key = null, color = "#2563eb", soft = null, sess
     const entry = srsOf(ids[i]);
     const isPaused = !!paused[ids[i]];
     const status = isPaused ? "Ausgesetzt" : !entry ? "Neu" : `Fach ${entry.box} von ${SRS_MAX_BOX}`;
-    el.innerHTML = `
+    redraw(el, `
       <div class="deck" style="--c:${c}; --c-soft:${s};">
         ${header()}
         ${undoHtml()}
@@ -3178,10 +3369,10 @@ function mountDeck(el, cards, { key = null, color = "#2563eb", soft = null, sess
             ])
         )}
         ${card.label ? `<div><span class="source" style="--c:${c};">${card.label}</span></div>` : ""}
-        <button class="flip ${flipped ? "is-flipped" : ""}" type="button" data-action="flip" aria-label="Karte umdrehen">
+        <button class="flip ${flipped ? "is-flipped" : ""}" type="button" data-action="flip">
           <span class="flip-inner">
-            <span class="flip-face flip-front"><small>Begriff · ${status}</small><strong>${card.front}</strong><em>Tippen zum Umdrehen</em></span>
-            <span class="flip-face flip-back"><small>Erklärung</small><span>${card.back}</span></span>
+            <span class="flip-face flip-front" aria-hidden="${flipped}"><small>Begriff · ${status}</small><strong>${card.front}</strong><em>Tippen zum Umdrehen</em></span>
+            <span class="flip-face flip-back" aria-hidden="${!flipped}"><small>Erklärung</small><span>${card.back}</span><em class="sr-only">Tippen zum Zurückdrehen</em></span>
           </span>
         </button>
         <div class="deck-actions">${actionsHtml()}</div>
@@ -3193,7 +3384,7 @@ function mountDeck(el, cards, { key = null, color = "#2563eb", soft = null, sess
           <button class="btn btn-ghost" data-action="next" type="button">Überspringen</button>
         </div>`
         }
-      </div>`;
+      </div>`, ".flip");
   };
 
   function undoHtml() {
@@ -3240,6 +3431,8 @@ function mountDeck(el, cards, { key = null, color = "#2563eb", soft = null, sess
       case "flip":
         flipped = !flipped;
         el.querySelector(".flip").classList.toggle("is-flipped", flipped);
+        el.querySelector(".flip-front").setAttribute("aria-hidden", String(flipped));
+        el.querySelector(".flip-back").setAttribute("aria-hidden", String(!flipped));
         announce(stripTags(flipped ? cards[i].back : cards[i].front));
         return drawActions();
       case "write":
@@ -6248,7 +6441,24 @@ appEl.addEventListener("click", (event) => {
   const action = event.target.closest("[data-plan-action]");
   if (action) planAction(action.dataset.planAction);
 });
+linkCoreTwins();
 render();
 showWhatsNewIfUpdated();
 updateAppBadge();
-document.addEventListener("visibilitychange", updateAppBadge);
+
+/* Zurück aus dem Hintergrund: Stand eines anderen Fensters übernehmen und an einem neuen Tag neu zeichnen,
+   außer mitten in einer Runde oder beim Tippen. */
+function onReturn() {
+  if (document.hidden) return;
+  syncState();
+  const busy = document.body.classList.contains("is-run") || document.body.classList.contains("is-typing") || document.querySelector(".modal, .overlay");
+  if (renderedDay && renderedDay !== todayStr() && !busy) render();
+  updateAppBadge();
+}
+document.addEventListener("visibilitychange", onReturn);
+window.addEventListener("pageshow", onReturn);
+window.addEventListener("focus", onReturn);
+/* Ein anderes Fenster hat gespeichert. */
+window.addEventListener("storage", (event) => {
+  if (!event.key || event.key.startsWith("lernapp-")) syncState();
+});

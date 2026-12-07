@@ -4,6 +4,22 @@
 
 window.LERN_CHANGELOG = [
   {
+    version: "3.4",
+    datum: "02.12.2026",
+    titel: "Sicherer Lernstand",
+    neu: [
+      "Zwei offene Fenster überschreiben sich nicht mehr gegenseitig. Vor jedem Speichern liest die App den neuesten Stand.",
+      "Beschädigte Speicherwerte werden beiseitegelegt und gemeldet, statt still überschrieben zu werden.",
+      "Prüfung: Ohne Antwort lässt sie sich nicht mehr auswerten. Offene Fragen ändern nichts mehr an deinem Lernstand.",
+      "Gelernte Begriffe kommen jetzt auch ohne Stern in „Heute dran“ wieder.",
+      "Bei großem Rückstand kommt erst einmal nichts Neues dazu, bis du aufgeholt hast.",
+      "Pro Tag steigt eine Karte höchstens ein Fach. Nach „Nochmal“ kommt sie nicht später wieder als eine neue.",
+      "Öffnest du die App an einem neuen Tag aus dem Hintergrund, zeigt die Startseite den neuen Stand.",
+      "Besser mit Tastatur und Bildschirmleser: Der Fokus bleibt erhalten, Karten nennen ihre Vorderseite, Antworten zeigen ✓ und ✗.",
+      "Inhalte aktualisiert: eCPC, Anzeigen pro Anzeigengruppe, Otto, WEEE, Reels, llms.txt, Third-Party-Cookies, Google Optimize, Data Studio und die ROI-Formel."
+    ]
+  },
+  {
     version: "3.3",
     datum: "02.12.2026",
     titel: "Inhalte geprüft",
