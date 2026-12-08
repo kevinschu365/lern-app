@@ -650,7 +650,9 @@ function recordAnswer(q, correct, confidence = "") {
   syncState();
   trackActivity("frage", correct);
   const id = questionId(q);
-  if (correct) srsRate(id, confidence === "geraten" ? 2 : confidence === "sicher" ? 4 : 3);
+  /* Richtig geraten steigt langsam, höchstens bis Fach 2 (4 Tage), statt jeden Tag wiederzukommen. */
+  if (correct && confidence === "geraten") srsRate(id, 3, null, GUESS_MAX_BOX);
+  else if (correct) srsRate(id, confidence === "sicher" ? 4 : 3);
   else srsRate(id, 1, 1);
   return updateMistake(id, correct, confidence);
 }
@@ -658,6 +660,13 @@ function recordAnswer(q, correct, confidence = "") {
 /* Anzahl der Tage, an denen ein Fehler schon richtig beantwortet wurde (0 bis 2). */
 function mistakeProgress(id) {
   return mistakeDays[id] ? mistakeDays[id].tage.length : 0;
+}
+
+/* Nach einem richtigen Tag wartet eine Fehlerfrage in „Heute dran“: 2 Tage nach dem ersten, 4 nach dem zweiten. */
+function mistakeWaiting(id) {
+  const e = mistakeDays[id];
+  if (!e || !e.zuletzt) return false;
+  return daysBetween(e.zuletzt, todayStr()) < MISTAKE_GAPS[Math.min(e.tage.length, MISTAKE_GAPS.length - 1)];
 }
 
 function mistakeRightToday(id) {
@@ -703,7 +712,7 @@ function mistakeNote(result) {
     zurueck: result.vorher ? "Zurück auf Anfang: 0 von 3 Tagen in „Meine Fehler“." : "",
     geraten: `Geraten zählt nicht für „Meine Fehler“: weiter ${stand}.`,
     heute: `Für heute schon gezählt: ${stand}. Die nächste richtige Antwort zählt ab morgen.`,
-    zaehlt: `Meine Fehler: ${stand} geschafft. Die nächste richtige Antwort zählt ab morgen.`,
+    zaehlt: `Meine Fehler: ${stand} geschafft. In „Heute dran“ kommt die Frage in ${MISTAKE_GAPS[Math.min(result.tage, MISTAKE_GAPS.length - 1)]} Tagen wieder.`,
     geschafft: "An drei Tagen richtig: Die Frage ist aus „Meine Fehler“ raus."
   }[result.art];
   return text ? `<p class="mistake-note">${text}</p>` : "";
@@ -803,6 +812,9 @@ const SRS_DAYS = [0, 2, 4, 8, 16, 35, 70, 140];
 const SRS_MAX_BOX = SRS_DAYS.length - 1;
 const NEW_CARDS_PER_DAY = 10;
 const NEW_QUESTIONS_PER_DAY = 5;
+const GUESS_MAX_BOX = 2;
+/* Fehlerfragen: Wartezeit nach dem 1. und 2. richtigen Tag, dann kommen sie in „Heute dran“ wieder. */
+const MISTAKE_GAPS = [1, 2, 4];
 let srs = loadChecked(SRS_KEY, {}, isObjectValue);
 let srsMigrated = false;
 
@@ -860,17 +872,18 @@ function nextBox(id, rating, again = ratedEarlierToday(id)) {
 
 function previewDays(id, rating, again = ratedEarlierToday(id)) {
   if (rating === 1) return 0;
-  if (rating === 2) return 1;
+  /* Schwer: halber Abstand des Fachs, mindestens morgen (Fach 1: morgen, Fach 3: 4 Tage, Fach 5: 18 Tage). */
+  if (rating === 2) return Math.max(1, Math.round(SRS_DAYS[nextBox(id, 2, again)] / 2));
   return SRS_DAYS[nextBox(id, rating, again)];
 }
 
-function srsRate(id, rating, overrideDays = null) {
+function srsRate(id, rating, overrideDays = null, maxBox = SRS_MAX_BOX) {
   syncState();
   const again = ratedEarlierToday(id);
   noteRated(id, isDueReview(id));
   const e = srsOf(id) || {};
-  const box = nextBox(id, rating, again);
-  const days = overrideDays !== null ? overrideDays : previewDays(id, rating, again);
+  const box = Math.min(maxBox, nextBox(id, rating, again));
+  const days = overrideDays !== null ? overrideDays : box < nextBox(id, rating, again) ? SRS_DAYS[box] : previewDays(id, rating, again);
   const next = { box, due: addDays(days), n: (e.n || 0) + 1, first: e.first || todayStr() };
   writeIds(id).forEach((x) => (srs[x] = { ...next }));
   saveJSON(SRS_KEY, srs);
@@ -1133,8 +1146,11 @@ function buildTodaySession() {
 
   const dueCardsAll = cards.filter((c) => isDueReview(cardId(c)));
   /* Fehlerfragen, die heute schon richtig waren, kommen erst morgen wieder. */
-  const openMistakes = closed.filter((e) => mistakes.includes(qId(e)));
-  const blocked = new Set(openMistakes.map(qId).filter(mistakeRightToday));
+  /* Die am längsten nicht gesehenen zuerst, damit nicht immer dieselben fünf kommen. */
+  const openMistakes = closed
+    .filter((e) => mistakes.includes(qId(e)))
+    .sort((a, b) => ((mistakeDays[qId(a)] || {}).zuletzt || "").localeCompare((mistakeDays[qId(b)] || {}).zuletzt || ""));
+  const blocked = new Set(openMistakes.map(qId).filter(mistakeWaiting));
   const dueQuestionsAll = closed.filter((e) => isDueReview(qId(e)) && !blocked.has(qId(e)));
   const dueTotal = dueCardsAll.length + dueQuestionsAll.length;
 

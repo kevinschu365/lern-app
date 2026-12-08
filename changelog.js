@@ -4,6 +4,17 @@
 
 window.LERN_CHANGELOG = [
   {
+    version: "3.5",
+    datum: "08.12.2026",
+    titel: "Weniger Wiederholung",
+    neu: [
+      "„Schwer“ heißt nicht mehr immer „morgen“: Die Karte kommt nach dem halben Abstand wieder. Was 16 Tage saß, kommt nach „Schwer“ in 8 Tagen.",
+      "Fehlerfragen kommen in „Heute dran“ mit wachsendem Abstand: nach einem richtigen Tag in 2 Tagen, nach dem zweiten in 4 Tagen. Die am längsten nicht gesehenen kommen zuerst.",
+      "Richtig geratene Fragen kommen nicht mehr jeden Tag, sondern nach 2, dann nach 4 Tagen.",
+      "Dein Lernstand bleibt unverändert, die neuen Regeln gelten ab der nächsten Antwort."
+    ]
+  },
+  {
     version: "3.4",
     datum: "02.12.2026",
     titel: "Sicherer Lernstand",
